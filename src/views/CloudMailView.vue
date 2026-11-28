@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import CodeExamples from '../components/CodeExamples.vue';
 
 const activeTab = ref('token');
@@ -11,11 +11,15 @@ const tokenEmail = ref('admin@inumc.dpdns.org');
 const tokenPassword = ref('');
 const publicToken = ref('');
 
+const queryDomain = ref('https://mail.inumc.dpdns.org');
 const emailToken = ref('');
 const toEmail = ref('');
 const sendEmailFilter = ref('');
+const subjectFilter = ref('');
 const emailType = ref('');
+const emailIsDel = ref('');
 const emailSize = ref(20);
+const emailPage = ref(1);
 
 const sendDomain = ref('https://mail.inumc.dpdns.org');
 const userEmail = ref('admin@inumc.dpdns.org');
@@ -30,13 +34,14 @@ function showResult(title, payload, isError = false) {
   result.value = {
     title,
     isError,
+    loading: false,
     content: typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2),
   };
 }
 
 function showLoading(title) {
   loading.value = true;
-  showResult(title, '请求中，请稍候…');
+  result.value = { title, isError: false, loading: true, content: '请求中，请稍候…' };
 }
 
 function done() {
@@ -74,6 +79,13 @@ async function generateToken() {
     if (data && data.code === 200 && data.data && data.data.token) {
       publicToken.value = data.data.token;
       emailToken.value = data.data.token;
+      queryDomain.value = tokenDomain.value.trim();
+      try {
+        localStorage.setItem('cloudmail_token', data.data.token);
+        localStorage.setItem('cloudmail_domain', tokenDomain.value.trim());
+      } catch {
+        /* ignore */
+      }
       showResult('生成成功', data, false);
     } else {
       showResult(`失败（${response.status}）`, data, true);
@@ -86,19 +98,22 @@ async function generateToken() {
 }
 
 async function queryEmails() {
-  if (!tokenDomain.value.trim() || !emailToken.value.trim()) {
-    showResult('参数缺失', '请先生成 Public Token', true);
+  if (!queryDomain.value.trim() || !emailToken.value.trim()) {
+    showResult('参数缺失', '请填写 API 域名并先生成 Public Token', true);
     return;
   }
   const params = {};
   if (toEmail.value.trim()) params.toEmail = toEmail.value.trim();
   if (sendEmailFilter.value.trim()) params.sendEmail = sendEmailFilter.value.trim();
+  if (subjectFilter.value.trim()) params.subject = subjectFilter.value.trim();
   if (emailType.value !== '') params.type = Number(emailType.value);
+  if (emailIsDel.value !== '') params.isDel = Number(emailIsDel.value);
   if (emailSize.value) params.size = Number(emailSize.value);
+  if (emailPage.value) params.num = Number(emailPage.value);
 
   try {
     showLoading('查询邮件…');
-    const { response, data } = await requestJson(`${tokenDomain.value.trim()}/api/public/emailList`, {
+    const { response, data } = await requestJson(`${queryDomain.value.trim()}/api/public/emailList`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -106,7 +121,21 @@ async function queryEmails() {
       },
       body: JSON.stringify(params),
     });
-    showResult(`结果（${response.status}）`, data, response.status !== 200);
+
+    if (response.status === 401 || (data && data.code === 401)) {
+      showResult('Token 无效', 'Public Token 无效或已被新生成的 Token 替换，请重新生成后再查询。', true);
+      return;
+    }
+
+    let count = null;
+    if (Array.isArray(data?.data)) count = data.data.length;
+    else if (Array.isArray(data?.data?.list)) count = data.data.list.length;
+
+    const title =
+      count === null
+        ? `结果（${response.status}）`
+        : `查询成功：本页 ${count} 封（第 ${emailPage.value} 页）`;
+    showResult(title, data, response.status !== 200);
   } catch (err) {
     showResult('请求失败', err.message, true);
   } finally {
@@ -206,6 +235,20 @@ async function submitEmail() {
     done();
   }
 }
+
+onMounted(() => {
+  try {
+    const savedToken = localStorage.getItem('cloudmail_token');
+    const savedDomain = localStorage.getItem('cloudmail_domain');
+    if (savedToken) emailToken.value = savedToken;
+    if (savedDomain) {
+      queryDomain.value = savedDomain;
+      tokenDomain.value = savedDomain;
+    }
+  } catch {
+    /* ignore */
+  }
+});
 
 const codeTabs = [
   {
@@ -429,7 +472,7 @@ curl_close($ch);
           <button class="tab-btn" :class="{ active: activeTab === 'send' }" @click="activeTab = 'send'">发送邮件</button>
         </div>
 
-        <div v-show="activeTab === 'token'" class="test-pane active">
+        <div v-show="activeTab === 'token'" class="test-pane" :class="{ active: activeTab === 'token' }">
           <div class="form-group">
             <label class="form-label">API 域名</label>
             <input v-model="tokenDomain" type="text" class="form-input" />
@@ -454,10 +497,16 @@ curl_close($ch);
           </div>
         </div>
 
-        <div v-show="activeTab === 'email'" class="test-pane">
+        <div v-show="activeTab === 'email'" class="test-pane" :class="{ active: activeTab === 'email' }">
+          <div class="form-group">
+            <label class="form-label">API 域名</label>
+            <input v-model="queryDomain" type="text" class="form-input" placeholder="https://mail.inumc.dpdns.org" />
+          </div>
+
           <div class="form-group">
             <label class="form-label">Public Token</label>
             <input v-model="emailToken" type="text" class="form-input" placeholder="从「生成 Token」获取" />
+            <small style="color: var(--muted); font-size: 0.74rem;">重新生成 Token 后旧 Token 会立即失效。</small>
           </div>
 
           <div class="form-row">
@@ -471,6 +520,11 @@ curl_close($ch);
             </div>
           </div>
 
+          <div class="form-group">
+            <label class="form-label">邮件主题</label>
+            <input v-model="subjectFilter" type="text" class="form-input" placeholder="可选，支持模糊匹配" />
+          </div>
+
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">邮件类型</label>
@@ -481,15 +535,30 @@ curl_close($ch);
               </select>
             </div>
             <div class="form-group">
+              <label class="form-label">删除状态</label>
+              <select v-model="emailIsDel" class="form-input">
+                <option value="">全部</option>
+                <option value="0">未删除</option>
+                <option value="1">已删除</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
               <label class="form-label">每页数量</label>
-              <input v-model.number="emailSize" type="number" class="form-input" />
+              <input v-model.number="emailSize" type="number" class="form-input" min="1" max="100" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">页码</label>
+              <input v-model.number="emailPage" type="number" class="form-input" min="1" />
             </div>
           </div>
 
           <button class="btn btn-warning" :disabled="loading" @click="queryEmails">查询邮件</button>
         </div>
 
-        <div v-show="activeTab === 'send'" class="test-pane">
+        <div v-show="activeTab === 'send'" class="test-pane" :class="{ active: activeTab === 'send' }">
           <div class="form-group">
             <label class="form-label">API 域名</label>
             <input v-model="sendDomain" type="text" class="form-input" />
@@ -548,8 +617,11 @@ curl_close($ch);
 
         <div v-if="result" class="result-area" style="margin-top: 0;">
           <div class="result-title">
-            <span class="result-status" :class="result.isError ? 'status-error' : 'status-success'">
-              {{ result.isError ? '失败' : '成功' }}
+            <span
+              class="result-status"
+              :class="result.loading ? '' : result.isError ? 'status-error' : 'status-success'"
+            >
+              {{ result.loading ? '请求中' : result.isError ? '失败' : '成功' }}
             </span>
             <span>{{ result.title }}</span>
           </div>

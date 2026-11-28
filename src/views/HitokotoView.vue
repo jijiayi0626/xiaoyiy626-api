@@ -26,11 +26,18 @@ const error = ref('');
 const history = ref([]);
 const copied = ref(false);
 const showRaw = ref(false);
+const stats = ref({ customCount: 0, mode: 'mix' });
+const source = ref('');
 let copyTimer = null;
+
+const modeLabel = computed(
+  () => ({ mix: '混合', custom: '仅自定义', remote: '仅远程' })[stats.value.mode] || stats.value.mode
+);
 
 const previewUrl = computed(() => {
   const params = new URLSearchParams();
   selected.value.forEach((c) => params.append('c', c));
+  if (source.value) params.set('source', source.value);
   params.set('encode', 'json');
   return `/api/hitokoto?${params.toString()}`;
 });
@@ -74,6 +81,16 @@ async function fetchQuote() {
   }
 }
 
+async function loadStats() {
+  try {
+    const res = await fetch('/api/hitokoto/stats');
+    const data = await res.json();
+    if (res.ok && data.data) stats.value = data.data;
+  } catch {
+    /* 忽略统计失败 */
+  }
+}
+
 async function copyQuote() {
   if (!quote.value) return;
   const ok = await copyToClipboard(quote.value.hitokoto);
@@ -90,7 +107,10 @@ function useHistory(item) {
   showRaw.value = false;
 }
 
-onMounted(fetchQuote);
+onMounted(() => {
+  loadStats();
+  fetchQuote();
+});
 
 const codeTabs = [
   {
@@ -156,13 +176,23 @@ fetch('https://api.inumc.dpdns.org/api/hitokoto?encode=json')
       <h1>随机一言</h1>
       <p>
         随机抽取一句台词、诗词或热评，支持 12 个分类自由组合。<br>
-        <span style="color: var(--accent2);">转发 v1.hitokoto.cn，已开启跨域，可直接在浏览器调用</span>
+        <span style="color: var(--accent2);">当前自定义库 {{ stats.customCount }} 条 · 模式：{{ modeLabel }}</span>
       </p>
     </header>
 
     <div class="hitokoto-layout">
       <div class="panel">
         <h2 class="panel-title">请求配置</h2>
+
+        <div class="form-group">
+          <label class="form-label">来源</label>
+          <select v-model="source" class="form-input">
+            <option value="">跟随后台设置（{{ modeLabel }}）</option>
+            <option value="mix">混合：自定义 + 远程</option>
+            <option value="custom">仅自定义库</option>
+            <option value="remote">仅远程一言</option>
+          </select>
+        </div>
 
         <div class="form-group">
           <label class="form-label">分类（可多选，不选则全部）</label>
@@ -205,7 +235,10 @@ fetch('https://api.inumc.dpdns.org/api/hitokoto?encode=json')
       <div class="panel">
         <h2 class="panel-title">
           <span>返回结果</span>
-          <span v-if="quote" class="mode-badge">{{ typeNames[quote.type] || quote.type || '未分类' }}</span>
+          <span v-if="quote" style="display: inline-flex; gap: 0.35rem; align-items: center;">
+            <span class="mode-badge">{{ quote.source === 'custom' ? '自定义' : '远程' }}</span>
+            <span class="mode-badge">{{ typeNames[quote.type] || quote.type || '未分类' }}</span>
+          </span>
         </h2>
 
         <div v-if="error" class="quote-error">{{ error }}</div>
@@ -238,7 +271,8 @@ fetch('https://api.inumc.dpdns.org/api/hitokoto?encode=json')
           <div class="notice-title">分类参数</div>
           <p style="color: var(--muted); font-size: 0.82rem;">
             使用 <code>c</code> 参数传递分类，可重复：<code>?c=a&amp;c=d&amp;encode=json</code>。
-            支持 <code>encode=json|text|js</code>，默认返回 JSON。
+            支持 <code>encode=json|text|js</code>，默认返回 JSON。<br>
+            自定义库可在 <router-link to="/admin" style="color: var(--accent);">后台管理 → 一言库</router-link> 维护。
           </p>
         </div>
       </div>

@@ -20,6 +20,7 @@ let abortController = null;
 
 const modeLabel = computed(() => {
   if (aiMode.value === 'workers-ai') return 'Workers AI';
+  if (aiMode.value === 'pool') return 'OpenAI 轮询';
   if (aiMode.value === 'openai') return 'OpenAI 兼容';
   if (aiMode.value === 'none') return '未配置';
   return '加载中';
@@ -409,9 +410,9 @@ print(data['data']['reply'])`,
         <div class="notice" style="margin-bottom: 0;">
           <div class="notice-title">服务端配置</div>
           <p style="color: var(--muted); font-size: 0.78rem; line-height: 1.8;">
-            默认使用 Workers AI 绑定。若要转发到 OpenAI / DeepSeek 等上游，设置
-            <code>AI_API_KEY</code>、<code>AI_BASE_URL</code>、<code>AI_MODEL</code> 三个环境变量即可，
-            密钥不会下发到浏览器。
+            默认使用 Workers AI 绑定。若要转发到 OpenAI / DeepSeek 等上游，可在
+            <router-link to="/admin" style="color: var(--accent);">后台 → AI 通道</router-link>
+            添加多个通道，系统会轮询并在每 15 分钟自动测活。
           </p>
         </div>
       </div>

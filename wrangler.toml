@@ -16,9 +16,19 @@ html_handling = "auto-trailing-slash"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
-# Workers AI 绑定：未配置外部 AI_API_KEY 时，AI 转发默认走这里
+# Workers AI 绑定：未配置后台通道 / AI_API_KEY 时，AI 转发默认走这里
 [ai]
 binding = "AI"
 
+# 后台配置、自定义一言库、图库、AI 通道
+[[kv_namespaces]]
+binding = "CONFIG"
+id = "7fe307b3bcb9494daa30a5ce3a6d6d56"
+
+# AI 通道测活：账号 Cron 配额已满时，由 AI 流量触发懒检测（见 worker/ai.js）。
+# 若账号有空余 Cron，可恢复下方配置实现严格定时轮询。
+# [triggers]
+# crons = ["*/15 * * * *"]
+
 [vars]
-APP_VERSION = "0.0.6.2"
+APP_VERSION = "0.0.0.1"

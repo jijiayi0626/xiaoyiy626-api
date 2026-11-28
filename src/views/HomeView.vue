@@ -47,6 +47,15 @@ const modules = [
     tags: ['21+ 平台', '风险评级', '清洁链接', '纯本地'],
     action: '进入工具',
   },
+  {
+    to: '/admin',
+    icon: '管',
+    color: '#0ea5e9',
+    title: '后台管理',
+    desc: '维护自定义一言库与图库，配置 OpenAI 兼容通道、轮询策略与定时测活，所有配置实时生效。',
+    tags: ['一言库', '图库', 'AI 通道', '测活'],
+    action: '进入后台',
+  },
 ];
 
 const endpoints = [
@@ -71,7 +80,7 @@ const endpoints = [
 
       <div class="home-stats">
         <div class="home-stat">
-          <div class="stat-value">5</div>
+          <div class="stat-value">{{ modules.length }}</div>
           <div class="stat-label">功能模块</div>
         </div>
         <div class="home-stat">

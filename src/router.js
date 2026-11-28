@@ -5,6 +5,7 @@ import AiView from './views/AiView.vue';
 import CloudMailView from './views/CloudMailView.vue';
 import TimelineView from './views/TimelineView.vue';
 import LinkCheckView from './views/LinkCheckView.vue';
+import AdminView from './views/AdminView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -18,6 +19,7 @@ const router = createRouter({
     { path: '/cloudmail', name: 'cloudmail', component: CloudMailView, meta: { title: 'Cloud Mail API' } },
     { path: '/timeline', name: 'timeline', component: TimelineView, meta: { title: 'Timeline 图片 API' } },
     { path: '/link-check', name: 'link-check', component: LinkCheckView, meta: { title: '链接隐私检测' } },
+    { path: '/admin', name: 'admin', component: AdminView, meta: { title: '后台管理' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

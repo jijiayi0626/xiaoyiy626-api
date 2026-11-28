@@ -1,9 +1,10 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import CodeExamples from '../components/CodeExamples.vue';
 import { copyToClipboard } from '../lib/utils';
-import { API_BASE, providers } from '../data/timeline';
+import { API_BASE, providers as defaultProviders } from '../data/timeline';
 
+const providers = ref(defaultProviders.map((item) => ({ ...item })));
 const provider = ref('timeline');
 const endpoint = ref('random');
 const format = ref('json');
@@ -14,6 +15,11 @@ const copied = ref(false);
 let copyTimer = null;
 
 const previewUrl = computed(() => {
+  if (provider.value === 'custom') {
+    const query = format.value === 'json' ? '?json=1' : '';
+    if (endpoint.value === 'cate') return `/api/images/cate/${cateVersion.value}`;
+    return `/api/images/${endpoint.value}${query}`;
+  }
   if (endpoint.value === 'cate') {
     return `${API_BASE}/${provider.value}/cate/${cateVersion.value}`;
   }
@@ -21,12 +27,32 @@ const previewUrl = computed(() => {
   return `${API_BASE}/${provider.value}/${endpoint.value}${suffix}`;
 });
 
+async function loadProviders() {
+  try {
+    const res = await fetch('/api/timeline/providers');
+    const data = await res.json();
+    if (res.ok && Array.isArray(data.data?.providers) && data.data.providers.length) {
+      providers.value = data.data.providers;
+      if (!providers.value.some((item) => item.id === provider.value)) {
+        provider.value = providers.value[0].id;
+      }
+    }
+  } catch {
+    /* 使用内置图源列表 */
+  }
+}
+
+onMounted(loadProviders);
+
 function setEndpoint(value) {
   endpoint.value = value;
 }
 
 async function copyUrl() {
-  const ok = await copyToClipboard(previewUrl.value);
+  const absolute = previewUrl.value.startsWith('/')
+    ? `${window.location.origin}${previewUrl.value}`
+    : previewUrl.value;
+  const ok = await copyToClipboard(absolute);
   if (!ok) return;
   copied.value = true;
   clearTimeout(copyTimer);
@@ -160,6 +186,8 @@ with open('wallpaper.jpg', 'wb') as f:
         <span style="color: var(--accent2);">所有接口均无需授权，可直接调用</span>
       </p>
       <a class="api-doc-link" href="https://doc.timeline.ink/#/api-image" target="_blank" rel="noopener">查看完整文档 →</a>
+      <span style="margin: 0 0.5rem; opacity: 0.4;">·</span>
+      <router-link class="api-doc-link" to="/admin">后台维护图库 →</router-link>
     </header>
 
     <div class="main-content">
@@ -187,6 +215,13 @@ with open('wallpaper.jpg', 'wb') as f:
               <span class="provider-type">{{ item.type }}</span>
             </button>
           </div>
+        </div>
+
+        <div v-if="provider === 'custom'" class="notice" style="margin-top: 0.75rem;">
+          <div class="notice-title">自定义图库</div>
+          <p style="color: var(--muted); font-size: 0.82rem;">
+            图片由后台维护，支持随机一图、今日一图与分类统计；切换 JSON / 图片直链均可。
+          </p>
         </div>
 
         <div v-if="endpoint === 'cate'" class="form-group">

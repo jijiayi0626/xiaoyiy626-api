@@ -1,0 +1,212 @@
+export const KEY = {
+  settings: 'settings',
+  quotes: 'hitokoto_quotes',
+  providers: 'timeline_providers',
+  images: 'custom_images',
+  endpoints: 'ai_endpoints',
+  aiStatus: 'ai_status',
+  aiRoundRobin: 'ai_rr',
+};
+
+export const DEFAULT_SETTINGS = {
+  hitokotoMode: 'mix',
+  customGalleryEnabled: true,
+  aiStrategy: 'round-robin',
+  aiDefaultModel: '',
+};
+
+export const DEFAULT_PROVIDERS = [
+  { id: 'timeline', name: '拾光', type: '官方', enabled: true },
+  { id: 'glutton', name: '周度精选', type: '官方', enabled: true },
+  { id: 'snake', name: '故纸堆', type: '聚合', enabled: true },
+  { id: 'bing', name: '必应', type: '三方', enabled: true },
+  { id: 'nasa', name: 'NASA', type: '三方', enabled: true },
+  { id: 'unsplash', name: 'Unsplash', type: '三方', enabled: true },
+  { id: 'wallhaven', name: 'wallhaven', type: '三方', enabled: true },
+  { id: 'pixiv', name: 'pixiv', type: '三方', enabled: true },
+  { id: 'one', name: 'ONE · 一个', type: '三方', enabled: true },
+  { id: 'spotlight', name: 'Windows 聚焦', type: '三方', enabled: true },
+  { id: 'dpm', name: '故宫博物院', type: '三方', enabled: true },
+];
+
+export const WORKERS_AI_MODELS = [
+  { id: '@cf/meta/llama-4-scout-17b-16e-instruct', name: 'Llama 4 Scout 17B' },
+  { id: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', name: 'Llama 3.3 70B' },
+  { id: '@cf/mistralai/mistral-small-3.1-24b-instruct', name: 'Mistral Small 3.1' },
+];
+
+export const DEFAULT_WORKERS_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
+
+function hasKv(env) {
+  return Boolean(env.CONFIG);
+}
+
+export async function getJson(env, key, fallback) {
+  if (!hasKv(env)) return fallback;
+  try {
+    const raw = await env.CONFIG.get(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+export async function putJson(env, key, value) {
+  if (!hasKv(env)) throw new Error('KV 未绑定，请在 wrangler.toml 中配置 CONFIG');
+  await env.CONFIG.put(key, JSON.stringify(value));
+}
+
+export async function getSettings(env) {
+  const stored = await getJson(env, KEY.settings, {});
+  return { ...DEFAULT_SETTINGS, ...(stored || {}) };
+}
+
+export async function saveSettings(env, patch) {
+  const current = await getSettings(env);
+  const next = { ...current };
+  if (patch.hitokotoMode && ['mix', 'custom', 'remote'].includes(patch.hitokotoMode)) {
+    next.hitokotoMode = patch.hitokotoMode;
+  }
+  if (typeof patch.customGalleryEnabled === 'boolean') {
+    next.customGalleryEnabled = patch.customGalleryEnabled;
+  }
+  if (patch.aiStrategy && ['round-robin', 'failover'].includes(patch.aiStrategy)) {
+    next.aiStrategy = patch.aiStrategy;
+  }
+  if (typeof patch.aiDefaultModel === 'string') {
+    next.aiDefaultModel = patch.aiDefaultModel.trim().slice(0, 120);
+  }
+  await putJson(env, KEY.settings, next);
+  return next;
+}
+
+/* ---------------- 自定义一言 ---------------- */
+
+export function normalizeQuote(input = {}) {
+  const text = String(input.text || input.hitokoto || '').trim();
+  if (!text) throw new Error('句子内容不能为空');
+  if (text.length > 500) throw new Error('句子内容不能超过 500 字');
+  const type = String(input.type || 'e').trim().slice(0, 2) || 'e';
+  return {
+    id: input.id || crypto.randomUUID(),
+    text,
+    from: String(input.from || '').trim().slice(0, 100),
+    from_who: String(input.from_who || input.fromWho || '').trim().slice(0, 100),
+    type,
+    created_at: input.created_at || new Date().toISOString(),
+  };
+}
+
+export async function getQuotes(env) {
+  const list = await getJson(env, KEY.quotes, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function saveQuotes(env, list) {
+  await putJson(env, KEY.quotes, list);
+}
+
+/* ---------------- 图源与图库 ---------------- */
+
+export async function getProviders(env) {
+  const stored = await getJson(env, KEY.providers, null);
+  if (!Array.isArray(stored) || !stored.length) return DEFAULT_PROVIDERS.map((item) => ({ ...item }));
+  return stored.map((item) => ({
+    id: String(item.id || '').trim(),
+    name: String(item.name || item.id || '').trim().slice(0, 40),
+    type: String(item.type || '三方').trim().slice(0, 20),
+    enabled: item.enabled !== false,
+  })).filter((item) => item.id);
+}
+
+export async function saveProviders(env, providers) {
+  if (!Array.isArray(providers)) throw new Error('providers 必须是数组');
+  const next = providers.map((item) => ({
+    id: String(item.id || '').trim().slice(0, 40),
+    name: String(item.name || item.id || '').trim().slice(0, 40),
+    type: String(item.type || '三方').trim().slice(0, 20),
+    enabled: item.enabled !== false,
+  })).filter((item) => item.id);
+  await putJson(env, KEY.providers, next);
+  return next;
+}
+
+export function normalizeImage(input = {}) {
+  const url = String(input.url || '').trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('图片地址必须以 http:// 或 https:// 开头');
+  if (url.length > 2000) throw new Error('图片地址过长');
+  return {
+    id: input.id || crypto.randomUUID(),
+    url,
+    title: String(input.title || '').trim().slice(0, 200),
+    from: String(input.from || '').trim().slice(0, 100),
+    width: Number(input.width) || 0,
+    height: Number(input.height) || 0,
+    created_at: input.created_at || new Date().toISOString(),
+  };
+}
+
+export async function getImages(env) {
+  const list = await getJson(env, KEY.images, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function saveImages(env, list) {
+  await putJson(env, KEY.images, list);
+}
+
+/* ---------------- AI 通道 ---------------- */
+
+export function normalizeEndpoint(input = {}) {
+  const baseUrl = String(input.baseUrl || input.base_url || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\//i.test(baseUrl)) throw new Error('Base URL 必须以 http:// 或 https:// 开头');
+  const model = String(input.model || '').trim().slice(0, 120);
+  return {
+    id: input.id || crypto.randomUUID(),
+    name: String(input.name || 'OpenAI 通道').trim().slice(0, 60) || 'OpenAI 通道',
+    baseUrl,
+    apiKey: String(input.apiKey || input.api_key || '').trim(),
+    model,
+    enabled: input.enabled !== false,
+    created_at: input.created_at || new Date().toISOString(),
+  };
+}
+
+export async function getEndpoints(env) {
+  const list = await getJson(env, KEY.endpoints, []);
+  return (Array.isArray(list) ? list : []).map((item) => ({
+    ...item,
+    enabled: item.enabled !== false,
+  }));
+}
+
+export async function saveEndpoints(env, list) {
+  await putJson(env, KEY.endpoints, list);
+}
+
+export async function getAiStatus(env) {
+  return (await getJson(env, KEY.aiStatus, {})) || {};
+}
+
+export async function saveAiStatus(env, status) {
+  await putJson(env, KEY.aiStatus, status);
+}
+
+export async function setEndpointStatus(env, id, status) {
+  const all = await getAiStatus(env);
+  all[id] = status;
+  await saveAiStatus(env, all);
+}
+
+export async function nextRoundRobin(env, length) {
+  if (!length) return 0;
+  const current = Number(await getJson(env, KEY.aiRoundRobin, 0)) || 0;
+  const index = current % length;
+  try {
+    await putJson(env, KEY.aiRoundRobin, current + 1);
+  } catch {
+    /* 计数失败不影响请求 */
+  }
+  return index;
+}

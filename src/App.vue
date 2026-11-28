@@ -11,6 +11,7 @@ const nav = [
   { to: '/cloudmail', label: '邮件 API' },
   { to: '/timeline', label: '图片 API' },
   { to: '/link-check', label: '链接检测' },
+  { to: '/admin', label: '后台' },
 ];
 </script>
 

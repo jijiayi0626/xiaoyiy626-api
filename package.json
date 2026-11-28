@@ -1,6 +1,6 @@
 {
   "name": "xiaoyiy626-api",
-  "version": "0.0.6.2",
+  "version": "0.0.0.1",
   "private": true,
   "description": "Vue 3 API 文档与在线调试站，部署于 Cloudflare Workers",
   "type": "module",

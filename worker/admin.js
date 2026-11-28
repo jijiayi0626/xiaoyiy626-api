@@ -1,0 +1,94 @@
+import {
+  adminEnabled,
+  fail,
+  json,
+  readJson,
+  signAdminToken,
+} from './http.js';
+import {
+  getAiStatus,
+  getEndpoints,
+  getImages,
+  getProviders,
+  getQuotes,
+  getSettings,
+  saveSettings,
+} from './store.js';
+import { getAiRuntime } from './ai.js';
+
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string') return false;
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export async function handleAdminLogin(request, env) {
+  if (!adminEnabled(env)) {
+    return fail('后台未启用：请先设置 ADMIN_PASSWORD secret', 503);
+  }
+
+  const body = await readJson(request);
+  if (!body || typeof body.password !== 'string') {
+    return fail('请输入后台密码', 400);
+  }
+
+  if (!safeEqual(body.password, env.ADMIN_PASSWORD)) {
+    return fail('密码错误', 401);
+  }
+
+  const token = await signAdminToken(env);
+  return json({ code: 200, data: { token, expiresIn: 43200 } });
+}
+
+export async function handleAdminOverview(request, env) {
+  const [quotes, images, providers, settings, runtime, statuses] = await Promise.all([
+    getQuotes(env),
+    getImages(env),
+    getProviders(env),
+    getSettings(env),
+    getAiRuntime(env),
+    getAiStatus(env),
+  ]);
+  const endpoints = await getEndpoints(env);
+
+  return json({
+    code: 200,
+    data: {
+      version: env.APP_VERSION || '0.0.0.1',
+      quotes: quotes.length,
+      images: images.length,
+      providers: providers.filter((item) => item.enabled).length,
+      settings,
+      ai: {
+        mode: runtime.mode,
+        defaultModel: runtime.defaultModel,
+        endpoints: endpoints.map((item) => ({
+          id: item.id,
+          name: item.name,
+          model: item.model,
+          enabled: item.enabled,
+          status: statuses[item.id] || null,
+        })),
+      },
+    },
+  });
+}
+
+export async function handleAdminSettingsGet(request, env) {
+  return json({ code: 200, data: await getSettings(env) });
+}
+
+export async function handleAdminSettingsSave(request, env) {
+  const body = await readJson(request);
+  if (!body) return fail('请求体必须是 JSON', 400);
+  try {
+    const settings = await saveSettings(env, body);
+    return json({ code: 200, data: settings });
+  } catch (err) {
+    return fail(err.message, 400);
+  }
+}
