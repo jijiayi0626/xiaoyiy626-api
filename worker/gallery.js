@@ -3,10 +3,12 @@ import {
   getImages,
   getProviders,
   getSettings,
+  getUpstreamConfig,
   normalizeImage,
   saveImages,
   saveProviders,
 } from './store.js';
+import { proxyUpstream } from './upstream.js';
 
 async function publicProviders(env) {
   const providers = (await getProviders(env))
@@ -48,6 +50,14 @@ function imagePayload(image, total) {
 export async function handleCustomImages(request, env, mode, version = 'v2') {
   const url = new URL(request.url);
   const images = await getImages(env);
+  const config = await getUpstreamConfig(env);
+
+  if (config.enabled && (config.mode === 'always' || !images.length)) {
+    const path = `/api/images/${mode}${mode === 'cate' ? `/${version}` : ''}`;
+    const proxied = await proxyUpstream(request, env, path);
+    if (proxied) return proxied;
+  }
+
   if (!images.length) return fail('自定义图库为空，请先在后台添加图片', 404);
 
   if (mode === 'cate') {

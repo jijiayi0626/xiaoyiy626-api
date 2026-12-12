@@ -1,6 +1,7 @@
 import { fail, json } from './http.js';
 import { requireApiKey } from './auth.js';
-import { getImages } from './store.js';
+import { getImages, getUpstreamConfig } from './store.js';
+import { proxyUpstream, withHeaders } from './upstream.js';
 
 function rateHeaders(auth) {
   return auth.headers || {};
@@ -89,7 +90,13 @@ export async function handleWallpaper(request, env, action) {
 
   const headers = rateHeaders(auth);
   const url = new URL(request.url);
+  const config = await getUpstreamConfig(env);
   const images = (await getImages(env)).filter((item) => /^https?:\/\//i.test(item.url || ''));
+
+  if (config.enabled && (config.mode === 'always' || !images.length)) {
+    const proxied = await proxyUpstream(request, env, `/api/v1/wallpaper/${action}`);
+    if (proxied) return withHeaders(proxied, headers);
+  }
 
   if (!images.length) {
     return fail('壁纸库暂时为空，请稍后再试', 503, headers);

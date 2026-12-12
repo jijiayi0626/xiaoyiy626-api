@@ -372,6 +372,7 @@ wrangler secret put ADMIN_SECRET      # 建议独立设置，用于签发登录 
 | `ai_status` | 通道测活结果 |
 | `ai_rr` | 轮询计数 |
 | `ai_health_lock` | 懒测活锁（自动过期） |
+| `upstream_config` | 第二套部署的反向代理地址、模式与上游 Key |
 
 用量计数存放在 Durable Object `UsageCounter` 中，每个 API Key 一个实例，不占用 KV 写入。
 
@@ -382,6 +383,64 @@ wrangler kv namespace create inumc-api-config
 ```
 
 把返回的 `id` 写入 `wrangler.toml`。
+
+---
+
+## 缓存与额度估算
+
+为了降低 Cloudflare KV 读次数，Worker 内部做了短 TTL 的进程内缓存：
+
+| 数据 | 缓存时间 |
+|---|---|
+| `settings` | 60 秒 |
+| `hitokoto_quotes` | 60 秒 |
+| `custom_images` | 60 秒 |
+| `users` / `api_keys` | 30 秒 |
+| `upstream_config` | 30 秒 |
+
+后台写操作会立即清除当前节点的缓存；其他边缘节点最多在 TTL 到期后看到新数据。因此后台改句子、改 Key、改上游配置后，线上最多有 30–60 秒延迟。
+
+后台「概览 → 今日消耗估算」会按请求类型估算 Worker 请求、KV 读取和 Durable Object 请求量，并显示占免费额度的比例。该数字是估算值，实际账单以 Cloudflare 控制台为准。
+
+一次壁纸 API 请求当前约等于：
+
+- 1 次 Worker 请求
+- 3 次 KV 读取（API Key、用户、壁纸库）
+- 2 次 Durable Object 请求（Key 限流计数 + 全局统计）
+
+一次句子 API 请求约 1 次 Worker 请求 + 1 次 KV 读取。
+
+---
+
+## 第二套部署与上游接入
+
+主站支持把数据请求反向代理到第二套部署，主站继续负责用户、API Key、套餐和每日额度，第二套只作为数据节点。
+
+配置入口：后台「上游节点」标签页。
+
+| 配置 | 说明 |
+|---|---|
+| 启用上游 | 关闭时只用本地数据 |
+| 上游地址 | 第二套 Worker 的地址，例如 `https://api2.example.com` |
+| 上游 API Key | 第二套部署创建的 API Key，用于壁纸接口鉴权 |
+| 上游 Token | 可选，作为 `X-Upstream-Token` 发送 |
+| 代理模式 | `fallback`：本地为空/找不到时用上游；`always`：数据请求全部走上游 |
+
+也可以用环境变量配置，适合不想把地址写进 KV 的场景：
+
+```bash
+wrangler secret put UPSTREAM_API_KEY
+wrangler secret put UPSTREAM_TOKEN
+```
+
+`wrangler.toml` 的 `[vars]` 可加：
+
+```toml
+UPSTREAM_API_BASE = "https://api2.example.com"
+UPSTREAM_MODE = "fallback"
+```
+
+代理范围：`/api/quote/*`、`/api/hitokoto`、`/api/images/*`、`/api/v1/wallpaper/*`。壁纸请求会先在主站完成 Key 校验和额度扣减，再转发到第二套；上游超时、报错或返回非 2xx 时自动回退本地数据。
 
 ---
 

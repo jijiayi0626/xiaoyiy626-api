@@ -9,6 +9,7 @@ export const KEY = {
   users: 'users',
   apiKeys: 'api_keys',
   codes: 'redeem_codes',
+  upstream: 'upstream_config',
 };
 
 /* ---------------- 商业套餐 ---------------- */
@@ -61,6 +62,14 @@ export const DEFAULT_SETTINGS = {
   aiDefaultModel: '',
 };
 
+export const DEFAULT_UPSTREAM = {
+  enabled: false,
+  baseUrl: '',
+  apiKey: '',
+  token: '',
+  mode: 'fallback',
+};
+
 export const DEFAULT_PROVIDERS = [
   { id: 'timeline', name: '拾光', type: '官方', enabled: true },
   { id: 'glutton', name: '周度精选', type: '官方', enabled: true },
@@ -95,6 +104,7 @@ const CACHE_TTL = {
   images: 60_000,
   users: 30_000,
   apiKeys: 30_000,
+  upstream: 30_000,
 };
 
 export function invalidateCache(key) {
@@ -313,6 +323,54 @@ export async function nextRoundRobin(env, length) {
     /* 计数失败不影响请求 */
   }
   return index;
+}
+
+/* ---------------- 上游节点 ---------------- */
+
+export async function getUpstreamConfig(env) {
+  const stored = await getCachedJson(env, KEY.upstream, {}, CACHE_TTL.upstream);
+  const baseUrl = String(env.UPSTREAM_API_BASE || stored.baseUrl || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const apiKey = String(env.UPSTREAM_API_KEY || stored.apiKey || '').trim();
+  const token = String(env.UPSTREAM_TOKEN || stored.token || '').trim();
+  const mode = ['fallback', 'always'].includes(env.UPSTREAM_MODE)
+    ? env.UPSTREAM_MODE
+    : ['fallback', 'always'].includes(stored.mode)
+      ? stored.mode
+      : 'fallback';
+  const enabled = typeof stored.enabled === 'boolean' ? stored.enabled : Boolean(baseUrl);
+  return {
+    enabled: enabled && Boolean(baseUrl),
+    baseUrl,
+    apiKey,
+    token,
+    mode,
+  };
+}
+
+export async function saveUpstreamConfig(env, patch = {}) {
+  const current = await getUpstreamConfig(env);
+  const next = { ...current };
+
+  if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled;
+  if (typeof patch.baseUrl === 'string') {
+    next.baseUrl = patch.baseUrl.trim().replace(/\/+$/, '');
+  }
+  if (patch.clearApiKey) next.apiKey = '';
+  else if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) next.apiKey = patch.apiKey.trim();
+  if (patch.clearToken) next.token = '';
+  else if (typeof patch.token === 'string' && patch.token.trim()) next.token = patch.token.trim();
+  if (['fallback', 'always'].includes(patch.mode)) next.mode = patch.mode;
+
+  if (next.baseUrl && !/^https?:\/\//i.test(next.baseUrl)) {
+    throw new Error('上游地址必须以 http:// 或 https:// 开头');
+  }
+  if (typeof patch.enabled !== 'boolean') next.enabled = Boolean(next.baseUrl);
+
+  await putJson(env, KEY.upstream, next);
+  invalidateCache(KEY.upstream);
+  return next;
 }
 
 /* ---------------- 用户与 API Key ---------------- */

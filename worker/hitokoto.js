@@ -2,9 +2,11 @@ import { fail, json, readJson } from './http.js';
 import {
   getQuotes,
   getSettings,
+  getUpstreamConfig,
   normalizeQuote,
   saveQuotes,
 } from './store.js';
+import { proxyUpstream } from './upstream.js';
 
 export const HITOKOTO_TYPES = {
   a: '动画',
@@ -132,6 +134,12 @@ async function proxyRemote(url, env) {
 
 export async function handleHitokoto(request, env) {
   const url = new URL(request.url);
+  const upstreamConfig = await getUpstreamConfig(env);
+  if (upstreamConfig.enabled && upstreamConfig.mode === 'always') {
+    const proxied = await proxyUpstream(request, env, '/api/hitokoto');
+    if (proxied) return proxied;
+  }
+
   const settings = await getSettings(env);
   const override = url.searchParams.get('source');
   const mode = ['mix', 'custom', 'remote'].includes(override) ? override : settings.hitokotoMode;
@@ -222,6 +230,13 @@ export async function handleQuoteRandom(request, env) {
     const remaining = pool.filter((item) => !exclude.has(item.id));
     if (remaining.length) pool = remaining;
   }
+
+  const config = await getUpstreamConfig(env);
+  if (config.enabled && (config.mode === 'always' || !pool.length)) {
+    const proxied = await proxyUpstream(request, env, '/api/quote/random');
+    if (proxied) return proxied;
+  }
+
   if (!pool.length) return fail('句子库为空或没有匹配分类', 404);
 
   const quote = pool[Math.floor(Math.random() * pool.length)];
@@ -231,6 +246,13 @@ export async function handleQuoteRandom(request, env) {
 export async function handleQuoteDetail(request, env, id) {
   const quotes = await getQuotes(env);
   const quote = findQuote(quotes, id);
+
+  const config = await getUpstreamConfig(env);
+  if (config.enabled && (config.mode === 'always' || !quote)) {
+    const proxied = await proxyUpstream(request, env, `/api/quote/${encodeURIComponent(id)}`);
+    if (proxied) return proxied;
+  }
+
   if (!quote) return fail('句子不存在或已下架', 404);
 
   const related = (Array.isArray(quote.related) ? quote.related : [])

@@ -14,8 +14,10 @@ import {
   getQuotes,
   getRedeemCodes,
   getSettings,
+  getUpstreamConfig,
   getUsers,
   saveSettings,
+  saveUpstreamConfig,
 } from './store.js';
 import { getAiRuntime } from './ai.js';
 import { getGlobalUsage } from './usage.js';
@@ -121,8 +123,28 @@ export async function handleAdminOverview(request, env) {
   });
 }
 
+function maskSecret(value) {
+  if (!value) return '';
+  if (value.length <= 8) return '••••••';
+  return `${value.slice(0, 3)}••••${value.slice(-3)}`;
+}
+
+function publicUpstream(config) {
+  return {
+    enabled: config.enabled,
+    baseUrl: config.baseUrl,
+    mode: config.mode,
+    hasApiKey: Boolean(config.apiKey),
+    hasToken: Boolean(config.token),
+    apiKeyHint: maskSecret(config.apiKey),
+    tokenHint: maskSecret(config.token),
+  };
+}
+
 export async function handleAdminSettingsGet(request, env) {
-  return json({ code: 200, data: await getSettings(env) });
+  const settings = await getSettings(env);
+  const upstream = await getUpstreamConfig(env);
+  return json({ code: 200, data: { ...settings, upstream: publicUpstream(upstream) } });
 }
 
 export async function handleAdminSettingsSave(request, env) {
@@ -130,6 +152,10 @@ export async function handleAdminSettingsSave(request, env) {
   if (!body) return fail('请求体必须是 JSON', 400);
   try {
     const settings = await saveSettings(env, body);
+    if (body.upstream && typeof body.upstream === 'object') {
+      const upstream = await saveUpstreamConfig(env, body.upstream);
+      return json({ code: 200, data: { ...settings, upstream: publicUpstream(upstream) } });
+    }
     return json({ code: 200, data: settings });
   } catch (err) {
     return fail(err.message, 400);

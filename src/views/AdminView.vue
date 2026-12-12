@@ -57,6 +57,20 @@ const settings = ref({
   aiDefaultModel: '',
 });
 
+const upstream = ref({
+  enabled: false,
+  baseUrl: '',
+  mode: 'fallback',
+  apiKey: '',
+  token: '',
+  hasApiKey: false,
+  hasToken: false,
+  apiKeyHint: '',
+  tokenHint: '',
+  clearApiKey: false,
+  clearToken: false,
+});
+
 const quotes = reactive({ items: [], total: 0, page: 1, size: 10, q: '' });
 const quoteForm = reactive({
   id: '',
@@ -185,6 +199,44 @@ function logout() {
 
 async function loadSettings() {
   settings.value = await adminFetch('/api/admin/settings');
+  applyUpstream(settings.value.upstream);
+}
+
+function applyUpstream(data = {}) {
+  upstream.value = {
+    ...upstream.value,
+    ...data,
+    apiKey: '',
+    token: '',
+    clearApiKey: false,
+    clearToken: false,
+  };
+}
+
+async function loadUpstream() {
+  const data = await adminFetch('/api/admin/settings');
+  settings.value = data;
+  applyUpstream(data.upstream);
+}
+
+async function saveUpstream() {
+  const payload = {
+    enabled: Boolean(upstream.value.enabled),
+    baseUrl: upstream.value.baseUrl,
+    mode: upstream.value.mode,
+  };
+  if (upstream.value.apiKey) payload.apiKey = upstream.value.apiKey;
+  if (upstream.value.token) payload.token = upstream.value.token;
+  if (upstream.value.clearApiKey) payload.clearApiKey = true;
+  if (upstream.value.clearToken) payload.clearToken = true;
+
+  const data = await adminFetch('/api/admin/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ upstream: payload }),
+  });
+  settings.value = data;
+  applyUpstream(data.upstream);
+  flash('上游配置已保存');
 }
 
 async function saveSettings(patch) {
@@ -260,6 +312,7 @@ async function loadAll() {
     if (activeTab.value === 'keys') await loadKeys();
     if (activeTab.value === 'codes') await loadCodes();
     if (activeTab.value === 'ai') await loadAi();
+    if (activeTab.value === 'upstream') await loadUpstream();
   } catch (err) {
     setError(err);
   } finally {
@@ -279,6 +332,7 @@ async function switchTab(tab) {
     if (tab === 'keys') await loadKeys();
     if (tab === 'codes') await loadCodes();
     if (tab === 'ai') await loadAi();
+    if (tab === 'upstream') await loadUpstream();
   } catch (err) {
     setError(err);
   } finally {
@@ -883,6 +937,7 @@ onMounted(async () => {
           <button class="tab-btn" :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">密钥</button>
           <button class="tab-btn" :class="{ active: activeTab === 'codes' }" @click="switchTab('codes')">兑换码</button>
           <button class="tab-btn" :class="{ active: activeTab === 'ai' }" @click="switchTab('ai')">AI 通道</button>
+          <button class="tab-btn" :class="{ active: activeTab === 'upstream' }" @click="switchTab('upstream')">上游节点</button>
         </div>
         <div class="admin-topbar-right">
           <span class="muted" style="font-size: 0.78rem;">v{{ APP_VERSION }}</span>
@@ -1473,6 +1528,77 @@ onMounted(async () => {
           </div>
         </div>
       </div>
+
+      <!-- 上游节点 -->
+      <div v-show="activeTab === 'upstream'" class="admin-grid">
+        <div class="panel">
+          <h2 class="panel-title">主站反向代理</h2>
+          <p class="muted" style="font-size: 0.78rem; line-height: 1.7; margin-bottom: 1rem;">
+            主站继续校验 API Key 和每日额度，把数据请求转发到第二套部署。Key / Token 留空表示保持原值。
+          </p>
+
+          <div class="form-group">
+            <label class="form-label">启用上游</label>
+            <select v-model="upstream.enabled" class="form-input">
+              <option :value="false">关闭：只使用本地数据</option>
+              <option :value="true">开启：允许转发到第二套</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">上游地址</label>
+            <input v-model="upstream.baseUrl" class="form-input" placeholder="https://api2.example.com" />
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">上游 API Key</label>
+            <input
+              v-model="upstream.apiKey"
+              class="form-input"
+              :placeholder="upstream.hasApiKey ? `已配置 ${upstream.apiKeyHint}，留空保持不变` : '第二套部署创建的 API Key'"
+            />
+            <label v-if="upstream.hasApiKey" class="mini-toggle" style="margin-top: 0.4rem;">
+              <input v-model="upstream.clearApiKey" type="checkbox" />清除已有 Key
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">上游 Token（可选）</label>
+            <input
+              v-model="upstream.token"
+              class="form-input"
+              :placeholder="upstream.hasToken ? `已配置 ${upstream.tokenHint}，留空保持不变` : '服务端 X-Upstream-Token'"
+            />
+            <label v-if="upstream.hasToken" class="mini-toggle" style="margin-top: 0.4rem;">
+              <input v-model="upstream.clearToken" type="checkbox" />清除已有 Token
+            </label>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">代理模式</label>
+            <select v-model="upstream.mode" class="form-input">
+              <option value="fallback">本地优先：本地为空或找不到时用上游</option>
+              <option value="always">始终上游：数据请求全部走第二套</option>
+            </select>
+          </div>
+
+          <button class="btn" :disabled="busy" @click="saveUpstream">保存上游配置</button>
+        </div>
+
+        <div class="panel">
+          <h2 class="panel-title">接入步骤</h2>
+          <ol class="upstream-steps">
+            <li>在第二套部署创建 API Key，套餐建议选高额度。</li>
+            <li>把第二套地址填到左侧，例如 <code>https://api2.example.com</code>。</li>
+            <li>填入第二套的 API Key；如有服务端 Token 也一并填入。</li>
+            <li>选择「本地优先」或「始终上游」，保存后最多 30 秒生效。</li>
+          </ol>
+          <p class="muted" style="font-size: 0.76rem; line-height: 1.75; margin-top: 1rem;">
+            壁纸请求会先在主站校验用户 Key 和额度，再转发给第二套；句子和图片接口按模式转发。
+            上游超时、报错或返回非 2xx 时会自动回退到主站本地数据。
+          </p>
+        </div>
+      </div>
     </template>
   </div>
 </template>
@@ -1793,5 +1919,30 @@ onMounted(async () => {
   border-radius: 999px;
   padding: 0.18rem 0.55rem;
   background: color-mix(in srgb, var(--bg2) 70%, transparent);
+}
+
+.upstream-steps {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.7;
+}
+
+.upstream-steps li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.upstream-steps code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.72rem;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: 4px;
+  padding: 0.08rem 0.3rem;
 }
 </style>
