@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { APP_VERSION } from '../lib/version';
+import { copyToClipboard } from '../lib/utils';
 
 const TOKEN_KEY = 'admin_token';
 const token = ref(localStorage.getItem(TOKEN_KEY) || '');
@@ -23,13 +24,41 @@ const settings = ref({
 });
 
 const quotes = reactive({ items: [], total: 0, page: 1, size: 10, q: '' });
-const quoteForm = reactive({ id: '', text: '', from: '', from_who: '', type: 'e' });
+const quoteForm = reactive({
+  id: '',
+  text: '',
+  from: '',
+  from_who: '',
+  dynasty: '',
+  type: 'e',
+  appreciation: '',
+  background: '',
+  tags: '',
+  related: '',
+});
 const quoteBulk = ref('');
 
 const gallery = reactive({ providers: [], customGalleryEnabled: true, imageCount: 0 });
 const images = reactive({ items: [], total: 0, page: 1, size: 12, q: '' });
-const imageForm = reactive({ url: '', title: '', from: '' });
+const imageForm = reactive({
+  id: '',
+  url: '',
+  title: '',
+  from: '',
+  category: '',
+  tags: '',
+  author: '',
+  license: '',
+  resolution: '',
+  thumb: '',
+});
 const imageBulk = ref('');
+
+const users = reactive({ items: [], total: 0, page: 1, size: 12, q: '' });
+const keys = reactive({ items: [], total: 0, page: 1, size: 12, q: '' });
+const codes = reactive({ items: [], total: 0, page: 1, size: 12, status: '' });
+const codeForm = reactive({ plan: 'basic', days: 30, count: 5 });
+const generatedCodes = ref([]);
 
 const ai = reactive({ endpoints: [], strategy: 'round-robin', defaultModel: '' });
 const endpointForm = reactive({ id: '', name: '', baseUrl: '', apiKey: '', model: '', enabled: true });
@@ -44,6 +73,9 @@ const types = [
 const isLoggedIn = computed(() => Boolean(token.value));
 const pageCount = computed(() => Math.max(1, Math.ceil(quotes.total / quotes.size)));
 const imagePageCount = computed(() => Math.max(1, Math.ceil(images.total / images.size)));
+const userPageCount = computed(() => Math.max(1, Math.ceil(users.total / users.size)));
+const keyPageCount = computed(() => Math.max(1, Math.ceil(keys.total / keys.size)));
+const codePageCount = computed(() => Math.max(1, Math.ceil(codes.total / codes.size)));
 
 function flash(text, type = 'success') {
   notice.value = { text, type };
@@ -160,6 +192,28 @@ async function loadAi() {
   ai.defaultModel = data.defaultModel;
 }
 
+async function loadUsers() {
+  const params = new URLSearchParams({ page: users.page, size: users.size, q: users.q });
+  const data = await adminFetch(`/api/admin/users?${params}`);
+  users.items = data.items;
+  users.total = data.total;
+}
+
+async function loadKeys() {
+  const params = new URLSearchParams({ page: keys.page, size: keys.size, q: keys.q });
+  const data = await adminFetch(`/api/admin/keys?${params}`);
+  keys.items = data.items;
+  keys.total = data.total;
+}
+
+async function loadCodes() {
+  const params = new URLSearchParams({ page: codes.page, size: codes.size });
+  if (codes.status) params.set('status', codes.status);
+  const data = await adminFetch(`/api/admin/codes?${params}`);
+  codes.items = data.items;
+  codes.total = data.total;
+}
+
 async function loadAll() {
   busy.value = true;
   error.value = '';
@@ -168,6 +222,9 @@ async function loadAll() {
     if (activeTab.value === 'overview') await loadOverview();
     if (activeTab.value === 'quotes') await loadQuotes();
     if (activeTab.value === 'gallery') await loadGallery();
+    if (activeTab.value === 'users') await loadUsers();
+    if (activeTab.value === 'keys') await loadKeys();
+    if (activeTab.value === 'codes') await loadCodes();
     if (activeTab.value === 'ai') await loadAi();
   } catch (err) {
     setError(err);
@@ -184,6 +241,9 @@ async function switchTab(tab) {
     if (tab === 'overview') await loadOverview();
     if (tab === 'quotes') await loadQuotes();
     if (tab === 'gallery') await loadGallery();
+    if (tab === 'users') await loadUsers();
+    if (tab === 'keys') await loadKeys();
+    if (tab === 'codes') await loadCodes();
     if (tab === 'ai') await loadAi();
   } catch (err) {
     setError(err);
@@ -199,7 +259,12 @@ function resetQuoteForm() {
   quoteForm.text = '';
   quoteForm.from = '';
   quoteForm.from_who = '';
+  quoteForm.dynasty = '';
   quoteForm.type = 'e';
+  quoteForm.appreciation = '';
+  quoteForm.background = '';
+  quoteForm.tags = '';
+  quoteForm.related = '';
 }
 
 function editQuote(item) {
@@ -207,7 +272,12 @@ function editQuote(item) {
   quoteForm.text = item.text;
   quoteForm.from = item.from;
   quoteForm.from_who = item.from_who;
+  quoteForm.dynasty = item.dynasty || '';
   quoteForm.type = item.type || 'e';
+  quoteForm.appreciation = item.appreciation || '';
+  quoteForm.background = item.background || '';
+  quoteForm.tags = (item.tags || []).join(', ');
+  quoteForm.related = (item.related || []).join(', ');
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -222,7 +292,12 @@ async function saveQuote() {
       text: quoteForm.text,
       from: quoteForm.from,
       from_who: quoteForm.from_who,
+      dynasty: quoteForm.dynasty,
       type: quoteForm.type,
+      appreciation: quoteForm.appreciation,
+      background: quoteForm.background,
+      tags: quoteForm.tags,
+      related: quoteForm.related,
     };
     if (quoteForm.id) {
       await adminFetch(`/api/admin/hitokoto/${encodeURIComponent(quoteForm.id)}`, {
@@ -326,14 +401,31 @@ async function addImage() {
   }
   busy.value = true;
   try {
-    await adminFetch('/api/admin/gallery/images', {
-      method: 'POST',
-      body: JSON.stringify(imageForm),
-    });
-    imageForm.url = '';
-    imageForm.title = '';
-    imageForm.from = '';
-    flash('图片已添加');
+    const payload = {
+      url: imageForm.url,
+      title: imageForm.title,
+      from: imageForm.from,
+      category: imageForm.category,
+      tags: imageForm.tags,
+      author: imageForm.author,
+      license: imageForm.license,
+      resolution: imageForm.resolution,
+      thumb: imageForm.thumb,
+    };
+    if (imageForm.id) {
+      await adminFetch(`/api/admin/gallery/images/${encodeURIComponent(imageForm.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      flash('图片已更新');
+    } else {
+      await adminFetch('/api/admin/gallery/images', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      flash('图片已添加');
+    }
+    resetImageForm();
     images.page = 1;
     await loadGallery();
   } catch (err) {
@@ -341,6 +433,33 @@ async function addImage() {
   } finally {
     busy.value = false;
   }
+}
+
+function resetImageForm() {
+  imageForm.id = '';
+  imageForm.url = '';
+  imageForm.title = '';
+  imageForm.from = '';
+  imageForm.category = '';
+  imageForm.tags = '';
+  imageForm.author = '';
+  imageForm.license = '';
+  imageForm.resolution = '';
+  imageForm.thumb = '';
+}
+
+function editImage(item) {
+  imageForm.id = item.id;
+  imageForm.url = item.url;
+  imageForm.title = item.title || '';
+  imageForm.from = item.from || '';
+  imageForm.category = item.category || '';
+  imageForm.tags = (item.tags || []).join(', ');
+  imageForm.author = item.author || '';
+  imageForm.license = item.license || '';
+  imageForm.resolution = item.resolution || '';
+  imageForm.thumb = item.thumb || '';
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 async function deleteImage(item) {
@@ -394,6 +513,142 @@ async function changeImagePage(delta) {
   images.page = next;
   try {
     await loadGallery();
+  } catch (err) {
+    setError(err);
+  }
+}
+
+/* ---------------- 用户 / API Key / 兑换码 ---------------- */
+
+async function searchUsers() {
+  users.page = 1;
+  try {
+    await loadUsers();
+  } catch (err) {
+    setError(err);
+  }
+}
+
+async function changeUserPage(delta) {
+  const next = users.page + delta;
+  if (next < 1 || next > userPageCount.value) return;
+  users.page = next;
+  try {
+    await loadUsers();
+  } catch (err) {
+    setError(err);
+  }
+}
+
+async function updateUser(item) {
+  busy.value = true;
+  try {
+    await adminFetch(`/api/admin/users/${encodeURIComponent(item.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ plan: item.plan, status: item.status }),
+    });
+    flash('用户配置已更新');
+    await loadUsers();
+  } catch (err) {
+    setError(err);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function toggleUserStatus(item) {
+  item.status = item.status === 'active' ? 'disabled' : 'active';
+  await updateUser(item);
+}
+
+async function searchKeys() {
+  keys.page = 1;
+  try {
+    await loadKeys();
+  } catch (err) {
+    setError(err);
+  }
+}
+
+async function changeKeyPage(delta) {
+  const next = keys.page + delta;
+  if (next < 1 || next > keyPageCount.value) return;
+  keys.page = next;
+  try {
+    await loadKeys();
+  } catch (err) {
+    setError(err);
+  }
+}
+
+async function revokeKey(item) {
+  if (!window.confirm(`撤销「${item.username}」的 API Key「${item.name}」？`)) return;
+  busy.value = true;
+  try {
+    await adminFetch(`/api/admin/keys/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+    flash('API Key 已撤销');
+    await loadKeys();
+  } catch (err) {
+    setError(err);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function generateCodes() {
+  busy.value = true;
+  try {
+    const data = await adminFetch('/api/admin/codes', {
+      method: 'POST',
+      body: JSON.stringify(codeForm),
+    });
+    generatedCodes.value = data.items;
+    codes.status = 'unused';
+    codes.page = 1;
+    await loadCodes();
+    flash(`已生成 ${data.items.length} 个兑换码`);
+  } catch (err) {
+    setError(err);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function copyGeneratedCodes() {
+  if (!generatedCodes.value.length) return;
+  const ok = await copyToClipboard(generatedCodes.value.map((item) => item.code).join('\n'));
+  if (ok) flash('兑换码已复制到剪贴板');
+}
+
+async function deleteCode(item) {
+  if (!window.confirm(`删除兑换码 ${item.code}？`)) return;
+  busy.value = true;
+  try {
+    await adminFetch(`/api/admin/codes/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+    flash('兑换码已删除');
+    await loadCodes();
+  } catch (err) {
+    setError(err);
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function changeCodePage(delta) {
+  const next = codes.page + delta;
+  if (next < 1 || next > codePageCount.value) return;
+  codes.page = next;
+  try {
+    await loadCodes();
+  } catch (err) {
+    setError(err);
+  }
+}
+
+async function reloadCodesByStatus() {
+  codes.page = 1;
+  try {
+    await loadCodes();
   } catch (err) {
     setError(err);
   }
@@ -590,6 +845,9 @@ onMounted(async () => {
           <button class="tab-btn" :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">概览</button>
           <button class="tab-btn" :class="{ active: activeTab === 'quotes' }" @click="switchTab('quotes')">一言库</button>
           <button class="tab-btn" :class="{ active: activeTab === 'gallery' }" @click="switchTab('gallery')">图库</button>
+          <button class="tab-btn" :class="{ active: activeTab === 'users' }" @click="switchTab('users')">用户</button>
+          <button class="tab-btn" :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">密钥</button>
+          <button class="tab-btn" :class="{ active: activeTab === 'codes' }" @click="switchTab('codes')">兑换码</button>
           <button class="tab-btn" :class="{ active: activeTab === 'ai' }" @click="switchTab('ai')">AI 通道</button>
         </div>
         <div class="admin-topbar-right">
@@ -615,8 +873,11 @@ onMounted(async () => {
         <template v-else>
           <div class="admin-stats">
             <div class="stat-card"><div class="stat-value">{{ overview.quotes }}</div><div class="stat-label">自定义一言</div></div>
-            <div class="stat-card"><div class="stat-value">{{ overview.images }}</div><div class="stat-label">图库图片</div></div>
+            <div class="stat-card"><div class="stat-value">{{ overview.images }}</div><div class="stat-label">壁纸 / 图库</div></div>
             <div class="stat-card"><div class="stat-value">{{ overview.providers }}</div><div class="stat-label">启用图源</div></div>
+            <div class="stat-card"><div class="stat-value">{{ overview.users }}</div><div class="stat-label">注册用户</div></div>
+            <div class="stat-card"><div class="stat-value">{{ overview.activeKeys }}</div><div class="stat-label">有效 API Key</div></div>
+            <div class="stat-card"><div class="stat-value">{{ overview.unusedCodes }}</div><div class="stat-label">未使用兑换码</div></div>
             <div class="stat-card"><div class="stat-value" style="font-size: 1.05rem;">{{ overview.ai.mode }}</div><div class="stat-label">AI 模式</div></div>
             <div class="stat-card"><div class="stat-value" style="font-size: 1.05rem;">{{ overview.version }}</div><div class="stat-label">当前版本</div></div>
           </div>
@@ -654,11 +915,21 @@ onMounted(async () => {
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">出处</label>
-              <input v-model="quoteForm.from" class="form-input" placeholder="如：某部作品" />
+              <input v-model="quoteForm.from" class="form-input" placeholder="如：某部作品 / 诗名" />
             </div>
             <div class="form-group">
               <label class="form-label">作者</label>
-              <input v-model="quoteForm.from_who" class="form-input" placeholder="如：佚名" />
+              <input v-model="quoteForm.from_who" class="form-input" placeholder="如：佚名 / 苏轼" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">朝代 / 年代</label>
+              <input v-model="quoteForm.dynasty" class="form-input" placeholder="如：北宋 / 现代" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">标签</label>
+              <input v-model="quoteForm.tags" class="form-input" placeholder="逗号分隔，如：思念, 月亮" />
             </div>
           </div>
           <div class="form-group">
@@ -666,6 +937,28 @@ onMounted(async () => {
             <select v-model="quoteForm.type" class="form-input">
               <option v-for="item in types" :key="item[0]" :value="item[0]">{{ item[1] }}</option>
             </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">赏析</label>
+            <textarea
+              v-model="quoteForm.appreciation"
+              class="form-input"
+              style="min-height: 90px;"
+              placeholder="可选：解释句子含义、意象与情感"
+            ></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">出处与创作背景</label>
+            <textarea
+              v-model="quoteForm.background"
+              class="form-input"
+              style="min-height: 90px;"
+              placeholder="可选：历史背景、作品背景、作者经历"
+            ></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">相关句子 ID</label>
+            <input v-model="quoteForm.related" class="form-input" placeholder="逗号分隔，可从右侧列表的 ID 复制" />
           </div>
           <div style="display: flex; gap: 0.6rem;">
             <button class="btn" :disabled="busy" @click="saveQuote">{{ quoteForm.id ? '保存修改' : '添加' }}</button>
@@ -680,7 +973,7 @@ onMounted(async () => {
               v-model="quoteBulk"
               class="form-input"
               style="min-height: 110px;"
-              placeholder="每行一条：句子|出处|作者|分类&#10;分类可省略，默认 e（原创）"
+              placeholder="每行一条：句子|出处|作者|分类|朝代|标签&#10;示例：但愿人长久，千里共婵娟|水调歌头|苏轼|i|北宋|思念,月亮&#10;后三列可省略，分类默认 e（原创）"
             ></textarea>
           </div>
           <button class="btn btn-secondary" :disabled="busy" @click="importQuotes">批量导入</button>
@@ -710,11 +1003,15 @@ onMounted(async () => {
 
           <div v-if="!quotes.items.length" class="empty-state">暂无自定义一言</div>
           <table v-else class="admin-table">
-            <thead><tr><th>内容</th><th>出处</th><th>分类</th><th>操作</th></tr></thead>
+            <thead><tr><th>ID</th><th>内容</th><th>出处</th><th>分类</th><th>操作</th></tr></thead>
             <tbody>
               <tr v-for="item in quotes.items" :key="item.id">
+                <td class="mono" style="font-size: 0.66rem; color: var(--muted);" :title="item.id">{{ item.id.slice(0, 8) }}</td>
                 <td class="quote-cell">{{ item.text }}</td>
-                <td style="font-size: 0.78rem; color: var(--muted);">{{ item.from || '-' }}<br>{{ item.from_who || '' }}</td>
+                <td style="font-size: 0.78rem; color: var(--muted);">
+                  {{ item.from || '-' }}<br>{{ item.from_who || '' }}
+                  <span v-if="item.dynasty">· {{ item.dynasty }}</span>
+                </td>
                 <td><span class="tag-mini">{{ item.type }}</span></td>
                 <td class="actions">
                   <button class="btn btn-secondary btn-sm" @click="editQuote(item)">编辑</button>
@@ -757,22 +1054,53 @@ onMounted(async () => {
         </div>
 
         <div class="panel">
-          <h2 class="panel-title">自定义图库（{{ images.total }}）</h2>
+          <h2 class="panel-title">{{ imageForm.id ? '编辑壁纸' : '添加壁纸' }}（{{ images.total }}）</h2>
+          <div class="form-group">
+            <label class="form-label">图片 URL <span class="required-marker">(必需)</span></label>
+            <input v-model="imageForm.url" class="form-input" placeholder="https://..." />
+          </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">图片 URL <span class="required-marker">(必需)</span></label>
-              <input v-model="imageForm.url" class="form-input" placeholder="https://..." />
+              <label class="form-label">标题</label>
+              <input v-model="imageForm.title" class="form-input" placeholder="壁纸标题" />
             </div>
             <div class="form-group">
-              <label class="form-label">标题</label>
-              <input v-model="imageForm.title" class="form-input" placeholder="可选" />
+              <label class="form-label">分类</label>
+              <input v-model="imageForm.category" class="form-input" placeholder="如：自然 / 城市 / 极简" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">作者</label>
+              <input v-model="imageForm.author" class="form-input" placeholder="摄影师 / 插画师" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">来源</label>
+              <input v-model="imageForm.from" class="form-input" placeholder="如：自建图库 / Unsplash" />
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">标签</label>
+              <input v-model="imageForm.tags" class="form-input" placeholder="逗号分隔，如：山, 雾" />
+            </div>
+            <div class="form-group">
+              <label class="form-label">分辨率</label>
+              <input v-model="imageForm.resolution" class="form-input" placeholder="如：3840x2160" />
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">来源 / 作者</label>
-            <input v-model="imageForm.from" class="form-input" placeholder="可选" />
+            <label class="form-label">授权说明</label>
+            <input v-model="imageForm.license" class="form-input" placeholder="如：CC0 / 已获作者授权 / 仅限个人使用" />
           </div>
-          <button class="btn" :disabled="busy" @click="addImage">添加图片</button>
+          <div class="form-group">
+            <label class="form-label">缩略图 URL</label>
+            <input v-model="imageForm.thumb" class="form-input" placeholder="可选，留空使用原图" />
+          </div>
+          <div style="display: flex; gap: 0.6rem;">
+            <button class="btn" :disabled="busy" @click="addImage">{{ imageForm.id ? '保存修改' : '添加壁纸' }}</button>
+            <button v-if="imageForm.id" class="btn btn-secondary" @click="resetImageForm">取消编辑</button>
+          </div>
 
           <div class="admin-toolbar" style="margin-top: 1.25rem;">
             <input v-model="images.q" class="form-input" placeholder="搜索标题 / URL" @keydown.enter="searchImages" />
@@ -785,9 +1113,12 @@ onMounted(async () => {
               <img :src="item.url" :alt="item.title || '图片'" referrerpolicy="no-referrer" />
               <div class="image-meta">
                 <div class="image-title">{{ item.title || '未命名' }}</div>
-                <div class="image-from">{{ item.from || '-' }}</div>
+                <div class="image-from">{{ item.category || '未分类' }} · {{ item.author || item.from || '-' }}</div>
               </div>
-              <button class="btn btn-warning btn-sm" @click="deleteImage(item)">删除</button>
+              <div style="display: flex; gap: 0.35rem; margin: 0 0.6rem 0.6rem;">
+                <button class="btn btn-secondary btn-sm" @click="editImage(item)">编辑</button>
+                <button class="btn btn-warning btn-sm" @click="deleteImage(item)">删除</button>
+              </div>
             </div>
           </div>
 
@@ -803,6 +1134,177 @@ onMounted(async () => {
             <textarea v-model="imageBulk" class="form-input" style="min-height: 90px;" placeholder="每行一张：图片URL|标题|来源"></textarea>
           </div>
           <button class="btn btn-secondary" :disabled="busy" @click="importImages">批量导入</button>
+        </div>
+      </div>
+
+      <!-- 用户 -->
+      <div v-show="activeTab === 'users'">
+        <div class="panel">
+          <h2 class="panel-title">
+            <span>注册用户（{{ users.total }}）</span>
+            <span class="muted" style="font-size: 0.72rem;">修改套餐后立即生效</span>
+          </h2>
+          <div class="admin-toolbar">
+            <input v-model="users.q" class="form-input" placeholder="搜索用户名 / 邮箱" @keydown.enter="searchUsers" />
+            <button class="btn btn-secondary btn-sm" @click="searchUsers">搜索</button>
+          </div>
+
+          <div v-if="!users.items.length" class="empty-state">暂无注册用户</div>
+          <table v-else class="admin-table">
+            <thead><tr><th>用户</th><th>套餐</th><th>Key</th><th>状态</th><th>注册时间</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr v-for="item in users.items" :key="item.id">
+                <td>
+                  {{ item.username }}
+                  <br />
+                  <span style="font-size: 0.72rem; color: var(--muted);">{{ item.email || '未绑定邮箱' }}</span>
+                </td>
+                <td>
+                  <select
+                    v-model="item.plan"
+                    class="form-input"
+                    style="padding: 0.35rem 0.45rem; font-size: 0.78rem; min-width: 92px;"
+                    @change="updateUser(item)"
+                  >
+                    <option value="free">免费版</option>
+                    <option value="basic">基础版</option>
+                    <option value="pro">专业版</option>
+                  </select>
+                </td>
+                <td>{{ item.keyCount }}</td>
+                <td>{{ item.status === 'active' ? '正常' : '已停用' }}</td>
+                <td style="font-size: 0.76rem; color: var(--muted);">{{ formatTime(item.createdAt) }}</td>
+                <td>
+                  <button class="btn btn-secondary btn-sm" :disabled="busy" @click="toggleUserStatus(item)">
+                    {{ item.status === 'active' ? '停用' : '启用' }}
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div v-if="users.total > users.size" class="pager">
+            <button class="btn btn-secondary btn-sm" :disabled="users.page <= 1" @click="changeUserPage(-1)">上一页</button>
+            <span class="muted">{{ users.page }} / {{ userPageCount }}</span>
+            <button class="btn btn-secondary btn-sm" :disabled="users.page >= userPageCount" @click="changeUserPage(1)">下一页</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- API Key -->
+      <div v-show="activeTab === 'keys'">
+        <div class="panel">
+          <h2 class="panel-title">
+            <span>API Keys（{{ keys.total }}）</span>
+            <span class="muted" style="font-size: 0.72rem;">完整 Key 仅用户创建时可见</span>
+          </h2>
+          <div class="admin-toolbar">
+            <input v-model="keys.q" class="form-input" placeholder="搜索用户名 / Key 名称 / 前缀" @keydown.enter="searchKeys" />
+            <button class="btn btn-secondary btn-sm" @click="searchKeys">搜索</button>
+          </div>
+
+          <div v-if="!keys.items.length" class="empty-state">暂无 API Key</div>
+          <table v-else class="admin-table">
+            <thead><tr><th>用户</th><th>名称</th><th>前缀</th><th>套餐</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr v-for="item in keys.items" :key="item.id">
+                <td>{{ item.username }}</td>
+                <td>{{ item.name }}</td>
+                <td class="mono" style="font-size: 0.72rem; color: var(--accent);">{{ item.prefix }}…</td>
+                <td>{{ item.plan }}</td>
+                <td>{{ item.revoked ? '已撤销' : '可用' }}</td>
+                <td style="font-size: 0.76rem; color: var(--muted);">{{ formatTime(item.createdAt) }}</td>
+                <td>
+                  <button
+                    v-if="!item.revoked"
+                    class="btn btn-warning btn-sm"
+                    :disabled="busy"
+                    @click="revokeKey(item)"
+                  >
+                    撤销
+                  </button>
+                  <span v-else class="muted" style="font-size: 0.74rem;">{{ formatTime(item.revokedAt) }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div v-if="keys.total > keys.size" class="pager">
+            <button class="btn btn-secondary btn-sm" :disabled="keys.page <= 1" @click="changeKeyPage(-1)">上一页</button>
+            <span class="muted">{{ keys.page }} / {{ keyPageCount }}</span>
+            <button class="btn btn-secondary btn-sm" :disabled="keys.page >= keyPageCount" @click="changeKeyPage(1)">下一页</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 兑换码 -->
+      <div v-show="activeTab === 'codes'" class="admin-grid">
+        <div class="panel">
+          <h2 class="panel-title">生成兑换码</h2>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">套餐</label>
+              <select v-model="codeForm.plan" class="form-input">
+                <option value="basic">基础版</option>
+                <option value="pro">专业版</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">有效天数</label>
+              <input v-model.number="codeForm.days" type="number" min="1" max="3650" class="form-input" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">生成数量（最多 50）</label>
+            <input v-model.number="codeForm.count" type="number" min="1" max="50" class="form-input" />
+          </div>
+          <button class="btn" :disabled="busy" @click="generateCodes">生成</button>
+
+          <div v-if="generatedCodes.length" class="notice" style="margin-top: 1.25rem;">
+            <div class="notice-title">本次生成 {{ generatedCodes.length }} 个</div>
+            <pre class="result-json" style="max-height: 240px;">{{ generatedCodes.map((item) => item.code).join('\n') }}</pre>
+            <button class="btn btn-secondary btn-sm" style="margin-top: 0.6rem;" @click="copyGeneratedCodes">复制全部</button>
+          </div>
+
+          <p class="settings-hint">
+            兑换码用于线下购买后开通套餐，不接入在线支付。用户在同套餐有效期内兑换会自动叠加时长。
+          </p>
+        </div>
+
+        <div class="panel">
+          <h2 class="panel-title">兑换码列表（{{ codes.total }}）</h2>
+          <div class="admin-toolbar">
+            <select v-model="codes.status" class="form-input" style="flex: 1;" @change="reloadCodesByStatus">
+              <option value="">全部</option>
+              <option value="unused">未使用</option>
+              <option value="used">已使用</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" @click="reloadCodesByStatus">刷新</button>
+          </div>
+
+          <div v-if="!codes.items.length" class="empty-state">暂无兑换码</div>
+          <table v-else class="admin-table">
+            <thead><tr><th>兑换码</th><th>套餐</th><th>天数</th><th>状态</th><th>使用人</th><th>创建时间</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr v-for="item in codes.items" :key="item.id">
+                <td class="mono" style="font-size: 0.72rem; color: var(--accent);">{{ item.code }}</td>
+                <td>{{ item.planName }}</td>
+                <td>{{ item.days }}</td>
+                <td>{{ item.used ? '已使用' : '未使用' }}</td>
+                <td style="font-size: 0.76rem;">{{ item.used ? item.usedByUsername || '-' : '-' }}</td>
+                <td style="font-size: 0.74rem; color: var(--muted);">{{ formatTime(item.createdAt) }}</td>
+                <td>
+                  <button class="btn btn-warning btn-sm" :disabled="busy" @click="deleteCode(item)">删除</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div v-if="codes.total > codes.size" class="pager">
+            <button class="btn btn-secondary btn-sm" :disabled="codes.page <= 1" @click="changeCodePage(-1)">上一页</button>
+            <span class="muted">{{ codes.page }} / {{ codePageCount }}</span>
+            <button class="btn btn-secondary btn-sm" :disabled="codes.page >= codePageCount" @click="changeCodePage(1)">下一页</button>
+          </div>
         </div>
       </div>
 

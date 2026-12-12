@@ -1,15 +1,16 @@
 # xiaoyiy626-api
 
-基于 **Vue 3 + Vite** 的 API 文档与在线调试站，部署在 **Cloudflare Workers**（Static Assets + Worker API + KV）。
+基于 **Vue 3 + Vite** 的 API 文档、在线调试与商业化 API 平台，部署在 **Cloudflare Workers**（Static Assets + Worker API + KV + Durable Objects）。
 
-> **当前版本：0.0.0.1**
+> **当前版本：0.0.0.2**
 >
-> 版本号从本版起重置为 `0.0.0.1`，后续预览版使用 `0.0.0.1-beta.1`、`0.0.0.1-rc.1` 这类后缀；正式版继续递增最后一位。
+> 版本号从 `0.0.0.1` 起按小版本递增，预览版使用 `0.0.0.2-beta.1`、`0.0.0.2-rc.1` 这类后缀。
 >
-> 本版新增：**后台管理**、**自定义一言库**、**自定义图库 / 图源配置**、**OpenAI 多通道轮询与测活**，并修复 CloudMail 邮件查询页。
+> 本版新增：**壁纸轮换商业化 API**（用户注册 / API Key / 套餐额度 / 限流 / 兑换码 / 控制台）、**精选句子详情页与页脚随机句**、**后台用户与密钥管理**，并扩展壁纸库与句子的元数据字段。
 
 线上地址：<https://api.inumc.dpdns.org>
 后台入口：<https://api.inumc.dpdns.org/admin>
+控制台：<https://api.inumc.dpdns.org/console>
 
 ---
 
@@ -18,12 +19,16 @@
 | 模块 | 路径 | 说明 |
 |------|------|------|
 | 首页 | `/` | 模块入口、API 索引、版本信息 |
+| 壁纸轮换 API | `/wallpaper` | 商业壁纸产品页：随机 / 今日 / 分类 / 配对，API Key 鉴权 |
+| 价格与套餐 | `/pricing` | 免费版 / 基础版 / 专业版，额度对比与兑换码说明 |
+| 开发者控制台 | `/console` | 注册登录、创建/撤销 API Key、用量、兑换套餐 |
 | 随机一言 | `/hitokoto` | 12 分类，自定义库 + 远程混合，JSON / 纯文本 |
+| 句子详情 | `/quote/:id` | 出处、作者、朝代、赏析、创作背景、标签与相关推荐 |
 | AI 转发 | `/ai` | SSE 流式对话，OpenAI 兼容，多通道轮询 |
 | Cloud Mail | `/cloudmail` | Token 生成、邮件查询、登录与发送 |
 | Timeline 图片 | `/timeline` | 11 个内置图源 + 自定义图库 |
 | 链接隐私检测 | `/link-check` | 本地识别 21+ 平台与追踪参数 |
-| 后台管理 | `/admin` | 一言库、图库、AI 通道、站点设置 |
+| 后台管理 | `/admin` | 一言库、壁纸库、用户、API Key、兑换码、AI 通道 |
 
 ---
 
@@ -36,10 +41,13 @@ xiaoyiy626-api/
 ├── wrangler.toml
 ├── worker.js                  # Worker 路由入口
 ├── worker/
-│   ├── http.js                # CORS、JSON、后台 token 签名/校验
-│   ├── store.js               # KV 配置读写与默认值
-│   ├── hitokoto.js            # 一言公开接口 + 后台 CRUD
-│   ├── gallery.js             # 图源/自定义图库公开接口 + 后台 CRUD
+│   ├── http.js                # CORS、JSON、后台 / 用户 token 签名与校验
+│   ├── store.js               # KV 配置读写、套餐、用户 / Key / 兑换码
+│   ├── hitokoto.js            # 一言公开接口 + 精选句子详情 + 后台 CRUD
+│   ├── gallery.js             # 图源/壁纸库公开接口 + 后台 CRUD
+│   ├── wallpaper.js           # 商业化壁纸 v1 接口（API Key 鉴权）
+│   ├── auth.js                # 注册登录、API Key、额度、兑换码、后台用户管理
+│   ├── usage.js               # 用量与限流（Durable Object + 本地兜底）
 │   ├── ai.js                  # AI 通道池、轮询、测活、转发
 │   └── admin.js               # 登录、概览、站点设置
 ├── public/
@@ -53,6 +61,10 @@ xiaoyiy626-api/
 │   ├── styles/{base,components,views}.css
 │   └── views/
 │       ├── HomeView.vue
+│       ├── WallpaperView.vue
+│       ├── PricingView.vue
+│       ├── ConsoleView.vue
+│       ├── QuoteDetailView.vue
 │       ├── HitokotoView.vue
 │       ├── AiView.vue
 │       ├── CloudMailView.vue
@@ -70,7 +82,7 @@ xiaoyiy626-api/
 0.0.0.1                 正式版
 0.0.0.1-beta.1          Beta 预览
 0.0.0.1-rc.1            RC 预览
-0.0.0.2                 下一个小版本
+0.0.0.2                 当前正式版
 ```
 
 版本号统一维护在三处：
@@ -128,7 +140,87 @@ GET /api/hitokoto/stats
 - `custom`：只返回自定义库；库为空时返回 404。
 - `remote`：只走 `v1.hitokoto.cn`。
 
-### 2. 自定义图库
+### 2. 精选句子与详情
+
+```http
+GET /api/quote/random?c=i&exclude=uuid1,uuid2
+GET /api/quote/:id
+```
+
+`/api/quote/random` 从后台精选句子库随机返回一条，字段包含 `id`、`text`、`from`、`from_who`、
+`dynasty`、`type`、`typeName`、`tags` 与 `detailUrl`。`exclude` 可用于「换一句」避免连续重复。
+
+`/api/quote/:id` 返回完整详情：`appreciation`（赏析）、`background`（出处与创作背景）、
+`related`（相关句子数组）。前端 `/quote/:id` 页面与页脚随机句均直接使用这两个接口。
+
+### 3. 商业化壁纸轮换 API
+
+壁纸 v1 接口需要 API Key，鉴权方式三选一：
+
+```http
+Authorization: Bearer xy_xxxxxxxx
+X-Api-Key: xy_xxxxxxxx
+GET /api/v1/wallpaper/random?key=xy_xxxxxxxx
+```
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/v1/ping` | 验证 Key，返回套餐与本次额度 |
+| `GET /api/v1/wallpaper/random` | 随机壁纸 |
+| `GET /api/v1/wallpaper/today` | 每日一图（北京时间自然日固定） |
+| `GET /api/v1/wallpaper/categories` | 分类及数量 |
+| `GET /api/v1/wallpaper/pair` | 桌面 + 锁屏双图（尽量不重复） |
+
+通用参数：`category`、`tag`、`orientation=landscape|portrait|square`、
+`format=json|redirect`（`redirect` 直接 302 到图片）。
+
+返回示例：
+
+```json
+{
+  "code": 200,
+  "data": {
+    "id": "…",
+    "title": "山间晨雾",
+    "url": "https://…/wallpaper.jpg",
+    "thumb": "https://…/thumb.jpg",
+    "width": 3840,
+    "height": 2160,
+    "resolution": "3840x2160",
+    "category": "自然",
+    "tags": ["山", "雾"],
+    "author": "摄影师",
+    "source": "自建图库",
+    "license": "已获作者授权"
+  }
+}
+```
+
+响应头会返回 `X-Plan`、`X-RateLimit-Limit-Day`、`X-RateLimit-Limit-Minute`、
+`X-RateLimit-Remaining-Day`；超出额度返回 `429`。
+
+> 图库只收录管理员自建图库与明确标注授权的来源，不抓取禁止商用的第三方壁纸站。
+> 商业使用前请逐图确认 `license` 字段。
+
+### 4. 账号、API Key 与额度
+
+```http
+POST /api/auth/register     { "username": "demo", "email": "", "password": "12345678" }
+POST /api/auth/login        { "account": "demo", "password": "12345678" }
+GET  /api/auth/me
+GET  /api/account/overview
+POST /api/account/keys      { "name": "我的站点" }
+DELETE /api/account/keys/:id
+POST /api/account/redeem    { "code": "XY-XXXX-XXXX-XXXX" }
+```
+
+- 用户密码使用 PBKDF2-SHA256 + 随机盐存储；用户会话为 7 天 HMAC token。
+- API Key 只存 SHA-256 哈希，完整 Key 仅在创建时返回一次，之后只展示前缀。
+- 套餐：免费版 100 次/日、5 次/分；基础版 3,000 次/日、60 次/分；专业版 20,000 次/日、240 次/分。
+- 每个 Key 独立计量，使用 Durable Object 做原子计数；未绑定 `USAGE` 时退回 isolate 内存计数。
+- 兑换码由后台生成，同套餐续费在原到期时间上叠加。
+
+### 5. 自定义图库
 
 ```http
 GET /api/images/random?json=1      # 随机一张（JSON）
@@ -149,7 +241,7 @@ GET /api/timeline/providers
 { "id": "custom", "name": "自定义图库", "type": "本地" }
 ```
 
-### 3. AI 转发
+### 6. AI 转发
 
 ```http
 GET  /api/ai/models
@@ -216,7 +308,7 @@ wrangler secret put AI_ACCESS_TOKEN # 可选：调用方需带 Bearer 访问密�
 
 优先级：**后台通道池 > AI_API_KEY > Workers AI**。
 
-### 4. CloudMail
+### 7. CloudMail
 
 站点 `/cloudmail` 页面已修复并增强查询表单：
 
@@ -235,9 +327,12 @@ CloudMail 服务端接口不变，仍为 `https://mail.inumc.dpdns.org`。
 
 | 标签 | 能力 |
 |------|------|
-| 概览 | 一言/图片/图源数量、AI 模式、通道状态 |
-| 一言库 | 添加、编辑、删除、搜索、批量导入；切换混合/仅自定义/仅远程 |
-| 图库 | 启用/重命名图源；添加/删除/批量导入自定义图片；控制是否公开自定义图库 |
+| 概览 | 一言/壁纸/图源/用户/Key/兑换码数量、AI 模式、通道状态 |
+| 一言库 | 添加、编辑、删除、搜索、批量导入；朝代、标签、赏析、背景、相关句子 |
+| 图库 | 启用/重命名图源；添加/编辑/删除/批量导入壁纸；分类、标签、作者、授权、分辨率 |
+| 用户 | 搜索用户、修改套餐、启用/停用账号 |
+| 密钥 | 查看所有 API Key（仅前缀）、撤销 |
+| 兑换码 | 按套餐与天数批量生成、筛选、复制、删除 |
 | AI 通道 | 添加/编辑/删除通道，启用/停用，单个测活，全部测活，轮询/故障转移策略 |
 
 ### 配置后台密码
@@ -260,13 +355,18 @@ wrangler secret put ADMIN_SECRET      # 建议独立设置，用于签发登录 
 | Key | 内容 |
 |-----|------|
 | `settings` | 一言模式、图库开关、AI 策略与默认模型 |
-| `hitokoto_quotes` | 自定义一言数组 |
+| `hitokoto_quotes` | 精选句子数组（含赏析、背景、标签、相关句子） |
 | `timeline_providers` | 图源启用与名称配置 |
-| `custom_images` | 自定义图片数组 |
+| `custom_images` | 壁纸 / 图片数组（含分类、标签、作者、授权、分辨率） |
+| `users` | 注册用户（密码仅存 PBKDF2 盐与哈希） |
+| `api_keys` | API Key 记录（仅存 SHA-256 哈希与前缀） |
+| `redeem_codes` | 兑换码（套餐、天数、使用状态） |
 | `ai_endpoints` | OpenAI 兼容通道（含 Key） |
 | `ai_status` | 通道测活结果 |
 | `ai_rr` | 轮询计数 |
 | `ai_health_lock` | 懒测活锁（自动过期） |
+
+用量计数存放在 Durable Object `UsageCounter` 中，每个 API Key 一个实例，不占用 KV 写入。
 
 创建命名空间：
 
@@ -327,8 +427,17 @@ binding = "AI"
 binding = "CONFIG"
 id = "your-kv-namespace-id"
 
+# API Key 用量与限流
+[[durable_objects.bindings]]
+name = "USAGE"
+class_name = "UsageCounter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageCounter"]
+
 [vars]
-APP_VERSION = "0.0.0.1"
+APP_VERSION = "0.0.0.2"
 ```
 
 自定义域名 `api.inumc.dpdns.org` 已绑定到该 Worker。
@@ -339,7 +448,8 @@ APP_VERSION = "0.0.0.1"
 
 | 版本 | 说明 |
 |------|------|
-| **0.0.0.1** | 版本号重置；新增后台管理、自定义一言库、自定义图库/图源配置、AI 多通道轮询与测活；修复 CloudMail 查询页 |
+| **0.0.0.2** | 壁纸轮换商业化：用户注册登录、API Key、套餐额度与限流、兑换码、控制台、壁纸 v1 接口；精选句子详情页与页脚随机句；后台用户/密钥/兑换码管理与壁纸元数据 |
+| 0.0.0.1 | 版本号重置；新增后台管理、自定义一言库、自定义图库/图源配置、AI 多通道轮询与测活；修复 CloudMail 查询页 |
 | 0.0.6.2 | Vue 3 重写，新增随机一言与 AI 转发 |
 | 0.0.6.1 | Link-Check 改为本地分析器 |
 | 0.0.6.0 | 版本号统一 |

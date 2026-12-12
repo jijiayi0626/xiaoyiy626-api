@@ -7,11 +7,14 @@ import {
 } from './http.js';
 import {
   getAiStatus,
+  getApiKeys,
   getEndpoints,
   getImages,
   getProviders,
   getQuotes,
+  getRedeemCodes,
   getSettings,
+  getUsers,
   saveSettings,
 } from './store.js';
 import { getAiRuntime } from './ai.js';
@@ -45,23 +48,31 @@ export async function handleAdminLogin(request, env) {
 }
 
 export async function handleAdminOverview(request, env) {
-  const [quotes, images, providers, settings, runtime, statuses] = await Promise.all([
-    getQuotes(env),
-    getImages(env),
-    getProviders(env),
-    getSettings(env),
-    getAiRuntime(env),
-    getAiStatus(env),
-  ]);
+  const [quotes, images, providers, settings, runtime, statuses, users, keys, codes] =
+    await Promise.all([
+      getQuotes(env),
+      getImages(env),
+      getProviders(env),
+      getSettings(env),
+      getAiRuntime(env),
+      getAiStatus(env),
+      getUsers(env),
+      getApiKeys(env),
+      getRedeemCodes(env),
+    ]);
   const endpoints = await getEndpoints(env);
+  const activeKeys = keys.filter((item) => !item.revoked);
 
   return json({
     code: 200,
     data: {
-      version: env.APP_VERSION || '0.0.0.1',
+      version: env.APP_VERSION || '0.0.0.2',
       quotes: quotes.length,
       images: images.length,
       providers: providers.filter((item) => item.enabled).length,
+      users: users.length,
+      activeKeys: activeKeys.length,
+      unusedCodes: codes.filter((item) => !item.used).length,
       settings,
       ai: {
         mode: runtime.mode,

@@ -27,17 +27,38 @@ import {
   adminQuoteUpdate,
   handleHitokoto,
   handleHitokotoStats,
+  handleQuoteDetail,
+  handleQuoteRandom,
 } from './worker/hitokoto.js';
 import {
   adminImageBulk,
   adminImageCreate,
   adminImageDelete,
   adminImageList,
+  adminImageUpdate,
   adminProviderList,
   adminProviderSave,
   handleCustomImages,
   handleTimelineProviders,
 } from './worker/gallery.js';
+import {
+  adminCodeCreate,
+  adminCodeDelete,
+  adminCodeList,
+  adminKeyList,
+  adminKeyRevoke,
+  adminUserList,
+  adminUserUpdate,
+  handleAccountKeyCreate,
+  handleAccountKeyRevoke,
+  handleAccountOverview,
+  handleAccountRedeem,
+  handleAuthLogin,
+  handleAuthMe,
+  handleAuthRegister,
+  handlePlans,
+} from './worker/auth.js';
+import { handleApiPing, handleWallpaper } from './worker/wallpaper.js';
 import {
   adminEndpointCreate,
   adminEndpointDelete,
@@ -77,9 +98,20 @@ async function handleApi(request, env, ctx) {
       code: 200,
       data: {
         name: 'xiaoyiy626-api',
-        version: env.APP_VERSION || '0.0.0.1',
+        version: env.APP_VERSION || '0.0.0.2',
         runtime: 'cloudflare-workers',
-        features: ['hitokoto', 'ai-relay', 'cloudmail', 'timeline', 'link-check', 'admin'],
+        features: [
+          'hitokoto',
+          'quote-detail',
+          'ai-relay',
+          'cloudmail',
+          'timeline',
+          'link-check',
+          'wallpaper-api',
+          'user-account',
+          'api-keys',
+          'admin',
+        ],
         admin: Boolean(env.ADMIN_PASSWORD),
         storage: Boolean(env.CONFIG),
         aiMode: runtime.mode,
@@ -95,6 +127,71 @@ async function handleApi(request, env, ctx) {
   if (path === '/api/hitokoto/stats') {
     if (method !== 'GET') return methodNotAllowed();
     return handleHitokotoStats(request, env);
+  }
+
+  /* ---------------- 精选句子与商业化接口 ---------------- */
+
+  if (path === '/api/quote/random') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleQuoteRandom(request, env);
+  }
+
+  const quoteDetailMatch = path.match(/^\/api\/quote\/([^/]+)$/);
+  if (quoteDetailMatch) {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleQuoteDetail(request, env, decodeURIComponent(quoteDetailMatch[1]));
+  }
+
+  if (path === '/api/plans') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handlePlans();
+  }
+
+  if (path === '/api/auth/register') {
+    if (method !== 'POST') return methodNotAllowed();
+    return handleAuthRegister(request, env);
+  }
+
+  if (path === '/api/auth/login') {
+    if (method !== 'POST') return methodNotAllowed();
+    return handleAuthLogin(request, env);
+  }
+
+  if (path === '/api/auth/me') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleAuthMe(request, env);
+  }
+
+  if (path === '/api/account/overview') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleAccountOverview(request, env);
+  }
+
+  if (path === '/api/account/keys') {
+    if (method !== 'POST') return methodNotAllowed();
+    return handleAccountKeyCreate(request, env);
+  }
+
+  const accountKeyMatch = path.match(/^\/api\/account\/keys\/([^/]+)$/);
+  if (accountKeyMatch) {
+    if (method !== 'DELETE') return methodNotAllowed();
+    return handleAccountKeyRevoke(request, env, decodeURIComponent(accountKeyMatch[1]));
+  }
+
+  if (path === '/api/account/redeem') {
+    if (method !== 'POST') return methodNotAllowed();
+    return handleAccountRedeem(request, env);
+  }
+
+  if (path === '/api/v1/ping') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleApiPing(request, env);
+  }
+
+  const wallpaperMatch = path.match(/^\/api\/v1\/wallpaper\/(random|today|categories|pair)$/);
+  if (wallpaperMatch) {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleWallpaper(request, env, wallpaperMatch[1]);
   }
 
   if (path === '/api/timeline/providers') {
@@ -145,6 +242,40 @@ async function handleApi(request, env, ctx) {
       return methodNotAllowed();
     }
 
+    if (path === '/api/admin/users') {
+      if (method !== 'GET') return methodNotAllowed();
+      return adminUserList(request, env);
+    }
+
+    const adminUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (adminUserMatch) {
+      if (method !== 'PUT') return methodNotAllowed();
+      return adminUserUpdate(request, env, decodeURIComponent(adminUserMatch[1]));
+    }
+
+    if (path === '/api/admin/keys') {
+      if (method !== 'GET') return methodNotAllowed();
+      return adminKeyList(request, env);
+    }
+
+    const adminKeyMatch = path.match(/^\/api\/admin\/keys\/([^/]+)$/);
+    if (adminKeyMatch) {
+      if (method !== 'DELETE') return methodNotAllowed();
+      return adminKeyRevoke(request, env, decodeURIComponent(adminKeyMatch[1]));
+    }
+
+    if (path === '/api/admin/codes') {
+      if (method === 'GET') return adminCodeList(request, env);
+      if (method === 'POST') return adminCodeCreate(request, env);
+      return methodNotAllowed();
+    }
+
+    const adminCodeMatch = path.match(/^\/api\/admin\/codes\/([^/]+)$/);
+    if (adminCodeMatch) {
+      if (method !== 'DELETE') return methodNotAllowed();
+      return adminCodeDelete(request, env, decodeURIComponent(adminCodeMatch[1]));
+    }
+
     if (path === '/api/admin/hitokoto') {
       if (method === 'GET') return adminQuoteList(request, env);
       if (method === 'POST') return adminQuoteCreate(request, env);
@@ -183,8 +314,10 @@ async function handleApi(request, env, ctx) {
 
     const imageDeleteMatch = path.match(/^\/api\/admin\/gallery\/images\/([^/]+)$/);
     if (imageDeleteMatch) {
-      if (method !== 'DELETE') return methodNotAllowed();
-      return adminImageDelete(request, env, decodeURIComponent(imageDeleteMatch[1]));
+      const id = decodeURIComponent(imageDeleteMatch[1]);
+      if (method === 'PUT') return adminImageUpdate(request, env, id);
+      if (method === 'DELETE') return adminImageDelete(request, env, id);
+      return methodNotAllowed();
     }
 
     if (path === '/api/admin/ai/endpoints') {
@@ -234,3 +367,5 @@ export default {
     ctx.waitUntil(runScheduledHealthCheck(env));
   },
 };
+
+export { UsageCounter } from './worker/usage.js';

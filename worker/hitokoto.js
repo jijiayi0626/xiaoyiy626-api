@@ -84,7 +84,7 @@ async function proxyRemote(url, env) {
     headers: {
       Accept: encode === 'text' ? 'text/plain' : 'application/json',
       Referer: 'https://api.inumc.dpdns.org/',
-      'User-Agent': `xiaoyiy626-api/${env.APP_VERSION || '0.0.0.1'} (+https://api.inumc.dpdns.org)`,
+      'User-Agent': `xiaoyiy626-api/${env.APP_VERSION || '0.0.0.2'} (+https://api.inumc.dpdns.org)`,
     },
     signal: AbortSignal.timeout(8000),
   });
@@ -152,6 +152,68 @@ export async function handleHitokotoStats(request, env) {
       categories: counts,
     },
   });
+}
+
+/* ---------------- 精选句子：随机 / 详情 ---------------- */
+
+function quoteSummary(quote) {
+  return {
+    id: quote.id,
+    text: quote.text,
+    from: quote.from || '',
+    from_who: quote.from_who || '',
+    dynasty: quote.dynasty || '',
+    type: quote.type || 'e',
+    typeName: HITOKOTO_TYPES[quote.type] || '其他',
+    tags: Array.isArray(quote.tags) ? quote.tags : [],
+    created_at: quote.created_at,
+    detailUrl: `/quote/${quote.id}`,
+  };
+}
+
+function quoteDetail(quote) {
+  return {
+    ...quoteSummary(quote),
+    appreciation: quote.appreciation || '',
+    background: quote.background || '',
+    related: Array.isArray(quote.related) ? quote.related : [],
+  };
+}
+
+export async function handleQuoteRandom(request, env) {
+  const url = new URL(request.url);
+  const quotes = await getQuotes(env);
+  const categories = categoriesFrom(url);
+  const exclude = new Set(
+    String(url.searchParams.get('exclude') || '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean)
+  );
+
+  let pool = categories.length ? quotes.filter((item) => categories.includes(item.type)) : quotes;
+  if (exclude.size) {
+    const remaining = pool.filter((item) => !exclude.has(item.id));
+    if (remaining.length) pool = remaining;
+  }
+  if (!pool.length) return fail('句子库为空或没有匹配分类', 404);
+
+  const quote = pool[Math.floor(Math.random() * pool.length)];
+  return json({ code: 200, data: quoteSummary(quote) });
+}
+
+export async function handleQuoteDetail(request, env, id) {
+  const quotes = await getQuotes(env);
+  const quote = quotes.find((item) => item.id === id);
+  if (!quote) return fail('句子不存在或已下架', 404);
+
+  const related = (Array.isArray(quote.related) ? quote.related : [])
+    .map((rid) => quotes.find((item) => item.id === rid))
+    .filter(Boolean)
+    .slice(0, 6)
+    .map(quoteSummary);
+
+  return json({ code: 200, data: { ...quoteDetail(quote), related } });
 }
 
 /* ---------------- 后台：一言库 ---------------- */
@@ -224,7 +286,14 @@ export async function adminQuoteBulk(request, env) {
         .filter(Boolean)
         .map((line) => {
           const parts = line.split(/\s*[|\t]\s*/);
-          return { text: parts[0], from: parts[1] || '', from_who: parts[2] || '', type: parts[3] || 'e' };
+          return {
+            text: parts[0],
+            from: parts[1] || '',
+            from_who: parts[2] || '',
+            type: parts[3] || 'e',
+            dynasty: parts[4] || '',
+            tags: parts[5] || '',
+          };
         });
 
   if (!rawItems.length) return fail('没有可导入的内容', 400);

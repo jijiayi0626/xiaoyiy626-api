@@ -6,7 +6,53 @@ export const KEY = {
   endpoints: 'ai_endpoints',
   aiStatus: 'ai_status',
   aiRoundRobin: 'ai_rr',
+  users: 'users',
+  apiKeys: 'api_keys',
+  codes: 'redeem_codes',
 };
+
+/* ---------------- 商业套餐 ---------------- */
+
+export const PLANS = {
+  free: {
+    id: 'free',
+    name: '免费版',
+    price: 0,
+    period: '永久',
+    dayLimit: 100,
+    minuteLimit: 5,
+    keyLimit: 2,
+    features: ['每日 100 次调用', '每分钟 5 次', '2 个 API Key', '随机 / 今日 / 分类 / 配对'],
+  },
+  basic: {
+    id: 'basic',
+    name: '基础版',
+    price: 19,
+    period: '每月',
+    dayLimit: 3000,
+    minuteLimit: 60,
+    keyLimit: 5,
+    features: ['每日 3,000 次调用', '每分钟 60 次', '5 个 API Key', '4K 原图直链', '商用授权标注'],
+  },
+  pro: {
+    id: 'pro',
+    name: '专业版',
+    price: 59,
+    period: '每月',
+    dayLimit: 20000,
+    minuteLimit: 240,
+    keyLimit: 10,
+    features: ['每日 20,000 次调用', '每分钟 240 次', '10 个 API Key', '优先更新图库', '专属客服支持'],
+  },
+};
+
+export function getPlans() {
+  return Object.values(PLANS);
+}
+
+export function planOf(id) {
+  return PLANS[id] || PLANS.free;
+}
 
 export const DEFAULT_SETTINGS = {
   hitokotoMode: 'mix',
@@ -83,6 +129,24 @@ export async function saveSettings(env, patch) {
 
 /* ---------------- 自定义一言 ---------------- */
 
+function normalizeStringList(value, maxItems, maxLength) {
+  const raw = Array.isArray(value)
+    ? value
+    : String(value || '')
+        .split(/[,，、;；|\s]+/)
+        .filter(Boolean);
+  const seen = new Set();
+  const list = [];
+  for (const item of raw) {
+    const text = String(item || '').trim().slice(0, maxLength);
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    list.push(text);
+    if (list.length >= maxItems) break;
+  }
+  return list;
+}
+
 export function normalizeQuote(input = {}) {
   const text = String(input.text || input.hitokoto || '').trim();
   if (!text) throw new Error('句子内容不能为空');
@@ -93,7 +157,12 @@ export function normalizeQuote(input = {}) {
     text,
     from: String(input.from || '').trim().slice(0, 100),
     from_who: String(input.from_who || input.fromWho || '').trim().slice(0, 100),
+    dynasty: String(input.dynasty || '').trim().slice(0, 40),
     type,
+    appreciation: String(input.appreciation || '').trim().slice(0, 3000),
+    background: String(input.background || '').trim().slice(0, 3000),
+    tags: normalizeStringList(input.tags, 8, 20),
+    related: normalizeStringList(input.related, 8, 64),
     created_at: input.created_at || new Date().toISOString(),
   };
 }
@@ -136,11 +205,18 @@ export function normalizeImage(input = {}) {
   const url = String(input.url || '').trim();
   if (!/^https?:\/\//i.test(url)) throw new Error('图片地址必须以 http:// 或 https:// 开头');
   if (url.length > 2000) throw new Error('图片地址过长');
+  const thumb = String(input.thumb || '').trim();
   return {
     id: input.id || crypto.randomUUID(),
     url,
+    thumb: /^https?:\/\//i.test(thumb) ? thumb.slice(0, 2000) : '',
     title: String(input.title || '').trim().slice(0, 200),
     from: String(input.from || '').trim().slice(0, 100),
+    category: String(input.category || '未分类').trim().slice(0, 40) || '未分类',
+    tags: normalizeStringList(input.tags, 10, 20),
+    author: String(input.author || '').trim().slice(0, 100),
+    license: String(input.license || '').trim().slice(0, 200),
+    resolution: String(input.resolution || '').trim().slice(0, 40),
     width: Number(input.width) || 0,
     height: Number(input.height) || 0,
     created_at: input.created_at || new Date().toISOString(),
@@ -209,4 +285,65 @@ export async function nextRoundRobin(env, length) {
     /* 计数失败不影响请求 */
   }
   return index;
+}
+
+/* ---------------- 用户与 API Key ---------------- */
+
+export async function getUsers(env) {
+  const list = await getJson(env, KEY.users, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function saveUsers(env, list) {
+  await putJson(env, KEY.users, list);
+}
+
+export function publicUser(user) {
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    plan: user.plan || 'free',
+    planExpiresAt: user.planExpiresAt || null,
+    status: user.status || 'active',
+    createdAt: user.createdAt,
+    lastLoginAt: user.lastLoginAt || null,
+  };
+}
+
+export function effectivePlanId(user) {
+  const stored = user?.plan && PLANS[user.plan] ? user.plan : 'free';
+  if (stored === 'free') return 'free';
+  if (user.planExpiresAt && new Date(user.planExpiresAt).getTime() <= Date.now()) return 'free';
+  return stored;
+}
+
+export async function getApiKeys(env) {
+  const list = await getJson(env, KEY.apiKeys, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function saveApiKeys(env, list) {
+  await putJson(env, KEY.apiKeys, list);
+}
+
+export function publicApiKey(record) {
+  return {
+    id: record.id,
+    userId: record.userId,
+    name: record.name,
+    prefix: record.prefix,
+    createdAt: record.createdAt,
+    revoked: Boolean(record.revoked),
+    revokedAt: record.revokedAt || null,
+  };
+}
+
+export async function getRedeemCodes(env) {
+  const list = await getJson(env, KEY.codes, []);
+  return Array.isArray(list) ? list : [];
+}
+
+export async function saveRedeemCodes(env, list) {
+  await putJson(env, KEY.codes, list);
 }

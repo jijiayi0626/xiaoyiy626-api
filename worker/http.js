@@ -17,8 +17,8 @@ export function json(data, status = 200, extraHeaders = {}) {
   });
 }
 
-export function fail(message, status = 400, code = status) {
-  return json({ code, message }, status);
+export function fail(message, status = 400, extraHeaders = {}) {
+  return json({ code: status, message }, status, extraHeaders);
 }
 
 export function sseHeaders() {
@@ -73,6 +73,10 @@ function adminSecret(env) {
   return env.ADMIN_SECRET || env.ADMIN_PASSWORD || '';
 }
 
+export function appSecret(env) {
+  return env.ADMIN_SECRET || env.ADMIN_PASSWORD || '';
+}
+
 async function hmac(secret, text) {
   const key = await crypto.subtle.importKey(
     'raw',
@@ -89,23 +93,21 @@ export function adminEnabled(env) {
   return Boolean(env.ADMIN_PASSWORD);
 }
 
-export async function signAdminToken(env, ttlMs = 12 * 60 * 60 * 1000) {
-  const payload = { exp: Date.now() + ttlMs, iat: Date.now(), v: 1 };
+export async function signToken(secret, claims = {}, ttlMs = 12 * 60 * 60 * 1000) {
+  if (!secret) throw new Error('缺少签名密钥');
+  const payload = { ...claims, iat: Date.now(), exp: Date.now() + ttlMs };
   const data = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)));
-  const sig = await hmac(adminSecret(env), data);
+  const sig = await hmac(secret, data);
   return `${data}.${b64urlEncode(sig)}`;
 }
 
-export async function verifyAdminToken(request, env) {
-  if (!adminEnabled(env) || !adminSecret(env)) return null;
-  const auth = request.headers.get('Authorization') || '';
-  if (!auth.toLowerCase().startsWith('bearer ')) return null;
-  const token = auth.slice(7).trim();
+export async function verifyToken(token, secret) {
+  if (!secret || typeof token !== 'string') return null;
   const [data, sig] = token.split('.');
   if (!data || !sig) return null;
 
   try {
-    const expected = await hmac(adminSecret(env), data);
+    const expected = await hmac(secret, data);
     const provided = b64urlDecode(sig);
     if (expected.length !== provided.length) return null;
     let diff = 0;
@@ -120,6 +122,23 @@ export async function verifyAdminToken(request, env) {
   } catch {
     return null;
   }
+}
+
+export function bearerToken(request) {
+  const auth = request.headers.get('Authorization') || '';
+  if (!auth.toLowerCase().startsWith('bearer ')) return '';
+  return auth.slice(7).trim();
+}
+
+export async function signAdminToken(env, ttlMs = 12 * 60 * 60 * 1000) {
+  return signToken(adminSecret(env), { v: 1, typ: 'admin' }, ttlMs);
+}
+
+export async function verifyAdminToken(request, env) {
+  if (!adminEnabled(env) || !adminSecret(env)) return null;
+  const payload = await verifyToken(bearerToken(request), adminSecret(env));
+  if (!payload || (payload.typ && payload.typ !== 'admin')) return null;
+  return payload;
 }
 
 export async function requireAdmin(request, env) {

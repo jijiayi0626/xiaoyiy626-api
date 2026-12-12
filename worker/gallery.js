@@ -30,15 +30,16 @@ function imagePayload(image, total) {
     count: total,
     data: {
       imgurl: image.url,
-      thumburl: image.url,
+      thumburl: image.thumb || image.url,
       title: image.title || '自定义图库',
-      copyright: image.from || '自定义图库',
-      copyrightrich: image.from || '自定义图库',
+      copyright: image.author || image.from || '自定义图库',
+      copyrightrich: image.author || image.from || '自定义图库',
       reldate: new Date(image.created_at).toLocaleDateString('zh-CN'),
       width: image.width || 0,
       height: image.height || 0,
-      catehowname: '自定义图库',
-      catewhatname: image.from || '',
+      catehowname: image.category || '自定义图库',
+      catewhatname: (Array.isArray(image.tags) ? image.tags : []).join(' / ') || image.from || '',
+      license: image.license || '',
       source: 'custom',
     },
   };
@@ -126,7 +127,11 @@ export async function adminImageList(request, env) {
 
   let images = await getImages(env);
   if (q) {
-    images = images.filter((item) => `${item.title} ${item.url} ${item.from}`.toLowerCase().includes(q));
+    images = images.filter((item) =>
+      `${item.title} ${item.url} ${item.from} ${item.category} ${item.author} ${(item.tags || []).join(' ')}`
+        .toLowerCase()
+        .includes(q)
+    );
   }
   images = [...images].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const total = images.length;
@@ -149,6 +154,21 @@ export async function adminImageCreate(request, env) {
   list.unshift(image);
   await saveImages(env, list);
   return json({ code: 200, data: image });
+}
+
+export async function adminImageUpdate(request, env, id) {
+  const body = await readJson(request);
+  if (!body) return fail('请求体必须是 JSON', 400);
+  const list = await getImages(env);
+  const index = list.findIndex((item) => item.id === id);
+  if (index < 0) return fail('图片不存在', 404);
+  try {
+    list[index] = normalizeImage({ ...list[index], ...body, id });
+  } catch (err) {
+    return fail(err.message, 400);
+  }
+  await saveImages(env, list);
+  return json({ code: 200, data: list[index] });
 }
 
 export async function adminImageDelete(request, env, id) {
