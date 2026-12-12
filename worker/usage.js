@@ -43,6 +43,25 @@ function currentMinute() {
   return Math.floor(Date.now() / 60000);
 }
 
+export function estimateUsage(counter = {}) {
+  const counts = counter.endpoints || {};
+  const n = (name) => Number(counts[name]) || 0;
+  const requests = Number(counter.dayCount) || 0;
+  return {
+    workerRequests: requests,
+    kvReads:
+      n('wallpaper') * 3 +
+      n('quote') * 1 +
+      n('hitokoto') * 2 +
+      n('images') * 1 +
+      n('ai') * 2 +
+      n('account') * 2 +
+      n('admin') * 3 +
+      n('other') * 1,
+    doRequests: requests + n('wallpaper'),
+  };
+}
+
 export async function recordGlobal(env, endpoint) {
   const name = String(endpoint || 'other').slice(0, 30);
   if (env.USAGE) {

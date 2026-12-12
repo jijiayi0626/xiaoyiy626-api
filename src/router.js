@@ -10,6 +10,7 @@ import WallpaperView from './views/WallpaperView.vue';
 import PricingView from './views/PricingView.vue';
 import ConsoleView from './views/ConsoleView.vue';
 import QuoteDetailView from './views/QuoteDetailView.vue';
+import GalleryView from './views/GalleryView.vue';
 
 const router = createRouter({
   history: createWebHistory(),
@@ -20,6 +21,7 @@ const router = createRouter({
     { path: '/', name: 'home', component: HomeView, meta: { title: 'API 文档中心' } },
     { path: '/hitokoto', name: 'hitokoto', component: HitokotoView, meta: { title: '随机一言 API' } },
     { path: '/wallpaper', name: 'wallpaper', component: WallpaperView, meta: { title: '壁纸轮换 API' } },
+    { path: '/gallery', name: 'gallery', component: GalleryView, meta: { title: '壁纸图库' } },
     { path: '/pricing', name: 'pricing', component: PricingView, meta: { title: '价格与套餐' } },
     { path: '/console', name: 'console', component: ConsoleView, meta: { title: '开发者控制台' } },
     { path: '/quote/:id', name: 'quote-detail', component: QuoteDetailView, meta: { title: '句子详情' } },

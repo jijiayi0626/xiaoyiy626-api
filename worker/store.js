@@ -327,46 +327,109 @@ export async function nextRoundRobin(env, length) {
 
 /* ---------------- 上游节点 ---------------- */
 
+function normalizeUpstreamNode(input = {}, index = 0) {
+  const baseUrl = String(input.baseUrl || '').trim().replace(/\/+$/, '');
+  if (baseUrl && !/^https?:\/\//i.test(baseUrl)) {
+    throw new Error('上游地址必须以 http:// 或 https:// 开头');
+  }
+  return {
+    id: String(input.id || crypto.randomUUID()).trim().slice(0, 64),
+    name: String(input.name || `节点 ${index + 1}`).trim().slice(0, 40),
+    baseUrl,
+    apiKey: String(input.apiKey || '').trim(),
+    token: String(input.token || '').trim(),
+    enabled: input.enabled !== false,
+    priority: Math.max(1, Number(input.priority) || index + 1),
+    note: String(input.note || '').trim().slice(0, 120),
+    created_at: input.created_at || new Date().toISOString(),
+  };
+}
+
 export async function getUpstreamConfig(env) {
   const stored = await getCachedJson(env, KEY.upstream, {}, CACHE_TTL.upstream);
-  const baseUrl = String(env.UPSTREAM_API_BASE || stored.baseUrl || '')
-    .trim()
-    .replace(/\/+$/, '');
-  const apiKey = String(env.UPSTREAM_API_KEY || stored.apiKey || '').trim();
-  const token = String(env.UPSTREAM_TOKEN || stored.token || '').trim();
   const mode = ['fallback', 'always'].includes(env.UPSTREAM_MODE)
     ? env.UPSTREAM_MODE
     : ['fallback', 'always'].includes(stored.mode)
       ? stored.mode
       : 'fallback';
-  const enabled = typeof stored.enabled === 'boolean' ? stored.enabled : Boolean(baseUrl);
+
+  let nodes = (Array.isArray(stored.nodes) ? stored.nodes : [])
+    .map((item, index) => normalizeUpstreamNode(item, index))
+    .filter((item) => item.baseUrl);
+
+  if (!nodes.length && stored.baseUrl) {
+    nodes = [normalizeUpstreamNode({ ...stored, id: stored.id || 'legacy', name: stored.name || '默认节点' }, 0)];
+  }
+
+  const envBase = String(env.UPSTREAM_API_BASE || '').trim().replace(/\/+$/, '');
+  if (envBase) {
+    const envNode = normalizeUpstreamNode(
+      {
+        id: 'env',
+        name: '环境变量节点',
+        baseUrl: envBase,
+        apiKey: env.UPSTREAM_API_KEY,
+        token: env.UPSTREAM_TOKEN,
+        priority: 0,
+        enabled: true,
+      },
+      0
+    );
+    nodes = [envNode, ...nodes.filter((item) => item.id !== 'env')];
+  }
+
+  const enabled = typeof stored.enabled === 'boolean' ? stored.enabled : Boolean(nodes.length);
   return {
-    enabled: enabled && Boolean(baseUrl),
-    baseUrl,
-    apiKey,
-    token,
+    enabled: enabled && Boolean(nodes.length),
     mode,
+    nodes,
   };
 }
 
 export async function saveUpstreamConfig(env, patch = {}) {
   const current = await getUpstreamConfig(env);
-  const next = { ...current };
+  const next = {
+    enabled: current.enabled,
+    mode: current.mode,
+    nodes: current.nodes.map((item) => ({ ...item })),
+  };
 
   if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled;
-  if (typeof patch.baseUrl === 'string') {
-    next.baseUrl = patch.baseUrl.trim().replace(/\/+$/, '');
-  }
-  if (patch.clearApiKey) next.apiKey = '';
-  else if (typeof patch.apiKey === 'string' && patch.apiKey.trim()) next.apiKey = patch.apiKey.trim();
-  if (patch.clearToken) next.token = '';
-  else if (typeof patch.token === 'string' && patch.token.trim()) next.token = patch.token.trim();
   if (['fallback', 'always'].includes(patch.mode)) next.mode = patch.mode;
 
-  if (next.baseUrl && !/^https?:\/\//i.test(next.baseUrl)) {
+  if (Array.isArray(patch.nodes)) {
+    const existing = new Map(current.nodes.map((item) => [item.id, item]));
+    next.nodes = patch.nodes
+      .slice(0, 12)
+      .map((item, index) => {
+        const prev = existing.get(String(item.id || ''));
+        const node = normalizeUpstreamNode(item, index);
+        if (!node.apiKey && prev?.apiKey && !item.clearApiKey) node.apiKey = prev.apiKey;
+        if (!node.token && prev?.token && !item.clearToken) node.token = prev.token;
+        if (item.clearApiKey) node.apiKey = '';
+        if (item.clearToken) node.token = '';
+        return node;
+      })
+      .filter((item) => item.baseUrl);
+  }
+
+  if (typeof patch.baseUrl === 'string') {
+    if (!next.nodes.length) next.nodes = [normalizeUpstreamNode({}, 0)];
+    next.nodes[0].baseUrl = patch.baseUrl.trim().replace(/\/+$/, '');
+  }
+  if (patch.clearApiKey) next.nodes[0] && (next.nodes[0].apiKey = '');
+  else if (typeof patch.apiKey === 'string' && patch.apiKey.trim() && next.nodes[0]) {
+    next.nodes[0].apiKey = patch.apiKey.trim();
+  }
+  if (patch.clearToken) next.nodes[0] && (next.nodes[0].token = '');
+  else if (typeof patch.token === 'string' && patch.token.trim() && next.nodes[0]) {
+    next.nodes[0].token = patch.token.trim();
+  }
+
+  if (next.nodes.some((item) => item.baseUrl && !/^https?:\/\//i.test(item.baseUrl))) {
     throw new Error('上游地址必须以 http:// 或 https:// 开头');
   }
-  if (typeof patch.enabled !== 'boolean') next.enabled = Boolean(next.baseUrl);
+  if (typeof patch.enabled !== 'boolean') next.enabled = Boolean(next.nodes.length);
 
   await putJson(env, KEY.upstream, next);
   invalidateCache(KEY.upstream);

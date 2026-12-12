@@ -40,6 +40,7 @@ import {
   adminProviderList,
   adminProviderSave,
   handleCustomImages,
+  handleGalleryList,
   handleTimelineProviders,
 } from './worker/gallery.js';
 import {
@@ -61,6 +62,7 @@ import {
 } from './worker/auth.js';
 import { handleApiPing, handleWallpaper } from './worker/wallpaper.js';
 import { recordGlobal } from './worker/usage.js';
+import { handleNodeInfo, handleNodeStats } from './worker/node.js';
 
 function usageEndpoint(path) {
   if (path.startsWith('/api/v1/wallpaper') || path === '/api/v1/ping') return 'wallpaper';
@@ -87,6 +89,7 @@ import {
 } from './worker/ai.js';
 import {
   handleAdminLogin,
+  handleAdminNodeStats,
   handleAdminOverview,
   handleAdminSettingsGet,
   handleAdminSettingsSave,
@@ -103,10 +106,19 @@ async function handleApi(request, env, ctx) {
 
   if (method === 'OPTIONS') return preflight();
 
+  if (path === '/api/node/info') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleNodeInfo(request, env);
+  }
+
+  if (path === '/api/node/stats') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleNodeStats(request, env);
+  }
+
   /* ---------------- 公开接口 ---------------- */
 
-  if (path === '/api/version' || path === '/api/health') {
-    const runtime = await getAiRuntime(env);
+  if (path === '/api/version' || path === '/api/health') {    const runtime = await getAiRuntime(env);
     return json({
       code: 200,
       data: {
@@ -218,6 +230,11 @@ async function handleApi(request, env, ctx) {
     return handleCustomImages(request, env, imageMatch[1], imageMatch[2] || 'v2');
   }
 
+  if (path === '/api/gallery/images') {
+    if (method !== 'GET') return methodNotAllowed();
+    return handleGalleryList(request, env);
+  }
+
   if (path === '/api/ai/models') {
     if (method !== 'GET') return methodNotAllowed();
     return handleAiModels(request, env, ctx);
@@ -253,6 +270,11 @@ async function handleApi(request, env, ctx) {
       if (method === 'GET') return handleAdminSettingsGet(request, env);
       if (method === 'PUT') return handleAdminSettingsSave(request, env);
       return methodNotAllowed();
+    }
+
+    if (path === '/api/admin/upstream/stats') {
+      if (method !== 'GET') return methodNotAllowed();
+      return handleAdminNodeStats(request, env);
     }
 
     if (path === '/api/admin/users') {

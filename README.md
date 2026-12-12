@@ -248,6 +248,14 @@ GET /api/timeline/providers
 { "id": "custom", "name": "自定义图库", "type": "本地" }
 ```
 
+前台图库页面 `/gallery` 与公开列表接口使用同一份数据：
+
+```http
+GET /api/gallery/images?category=自然&tag=雪山&q=湖&page=1&size=24
+```
+
+返回 `items`（含标题、分类、标签、作者、授权、分辨率与缩略图）、`total`、`categories` 与 `tags` 聚合，可直接用于搭建图库筛选器。图库为空且开启上游时，该接口会转发到上游节点。
+
 ### 6. AI 转发
 
 ```http
@@ -332,15 +340,18 @@ CloudMail 服务端接口不变，仍为 `https://mail.inumc.dpdns.org`。
 
 访问 `/admin`，使用 `ADMIN_PASSWORD` 登录。登录后签发 12 小时有效的 HMAC token，保存在浏览器 localStorage。
 
+后台顶部会显示当前节点角色：主控端可以进入「上游节点」页管理多个节点，被控端会隐藏该页并在概览中显示所连接的主控地址。
+
 | 标签 | 能力 |
 |------|------|
-| 概览 | 一言/壁纸/图源/用户/Key/兑换码数量、AI 模式、通道状态 |
+| 概览 | 节点角色、一言/壁纸/图源/用户/Key/兑换码数量、AI 模式、通道状态、今日消耗估算 |
 | 一言库 | 添加、编辑、删除、搜索、批量导入；朝代、标签、赏析、背景、相关句子 |
 | 图库 | 启用/重命名图源；添加/编辑/删除/批量导入壁纸；分类、标签、作者、授权、分辨率 |
 | 用户 | 搜索用户、修改套餐、启用/停用账号 |
 | 密钥 | 查看所有 API Key（仅前缀）、撤销 |
 | 兑换码 | 按套餐与天数批量生成、筛选、复制、删除 |
 | AI 通道 | 添加/编辑/删除通道，启用/停用，单个测活，全部测活，轮询/故障转移策略 |
+| 上游节点 | 仅主控端：添加多个节点、调整优先级、保存 Token / Key、查看各节点状态与今日消耗 |
 
 ### 配置后台密码
 
@@ -372,7 +383,7 @@ wrangler secret put ADMIN_SECRET      # 建议独立设置，用于签发登录 
 | `ai_status` | 通道测活结果 |
 | `ai_rr` | 轮询计数 |
 | `ai_health_lock` | 懒测活锁（自动过期） |
-| `upstream_config` | 第二套部署的反向代理地址、模式与上游 Key |
+| `upstream_config` | 主控端的多上游节点数组（名称、地址、优先级、Token / Key、启用状态）与代理模式 |
 
 用量计数存放在 Durable Object `UsageCounter` 中，每个 API Key 一个实例，不占用 KV 写入。
 
@@ -412,35 +423,46 @@ wrangler kv namespace create inumc-api-config
 
 ---
 
-## 第二套部署与上游接入
+## 主控端 / 被控端与多上游节点
 
-主站支持把数据请求反向代理到第二套部署，主站继续负责用户、API Key、套餐和每日额度，第二套只作为数据节点。
+同一套代码用 `NODE_ROLE` 区分角色：
 
-配置入口：后台「上游节点」标签页。
+| 角色 | `NODE_ROLE` | 后台表现 |
+|---|---|---|
+| 主控端 | `master`（默认） | 管理用户、API Key、套餐与额度，可添加多个上游节点 |
+| 被控端 | `edge` | 只显示「连接的主控」，隐藏上游节点页，作为纯数据源 |
 
-| 配置 | 说明 |
-|---|---|
-| 启用上游 | 关闭时只用本地数据 |
-| 上游地址 | 第二套 Worker 的地址，例如 `https://api2.example.com` |
-| 上游 API Key | 第二套部署创建的 API Key，用于壁纸接口鉴权 |
-| 上游 Token | 可选，作为 `X-Upstream-Token` 发送 |
-| 代理模式 | `fallback`：本地为空/找不到时用上游；`always`：先请求上游，失败后回退本地 |
+被控端在 `wrangler.edge.toml` 中设置：
 
-也可以用环境变量配置，适合不想把地址写进 KV 的场景：
-
-```bash
-wrangler secret put UPSTREAM_API_KEY
-wrangler secret put UPSTREAM_TOKEN
+```toml
+[vars]
+NODE_ROLE = "edge"
+NODE_NAME = "边缘节点"
+MASTER_API_BASE = "https://api.inumc.dpdns.org"
 ```
 
-`wrangler.toml` 的 `[vars]` 可加：
+主控端后台「上游节点」标签页可以保存多个节点，每个节点包含名称、地址、优先级、启用状态、备注、上游 Token 与上游 API Key：
+
+- 请求按优先级从小到大依次尝试，任意节点成功即返回；全部失败后回退本地数据。
+- 每个节点独立使用自己的 Token / Key，互不影响。
+- 节点可随时启用或停用，最多 12 个。
+- 右侧面板展示各节点在线状态、今日请求、KV 读取、DO 请求、句子与图片数量。
+
+节点消耗由被控端的节点统计接口提供：
+
+```http
+GET /api/node/stats
+X-Upstream-Token: <UPSTREAM_BYPASS_TOKEN>
+```
+
+主控端后台通过 `GET /api/admin/upstream/stats` 并行拉取所有节点的统计并汇总展示。节点地址来自 KV 中的 `upstream_config`，仍兼容旧的单节点结构与环境变量 `UPSTREAM_API_BASE`：
 
 ```toml
 UPSTREAM_API_BASE = "https://api2.example.com"
 UPSTREAM_MODE = "fallback"
 ```
 
-代理范围：`/api/quote/*`、`/api/hitokoto`、`/api/images/*`、`/api/v1/wallpaper/*`。壁纸请求会先在主站完成 Key 校验和额度扣减，再转发到第二套；上游超时、报错或返回非 2xx 时自动回退本地数据。
+代理范围：`/api/quote/*`、`/api/hitokoto`、`/api/images/*`、`/api/gallery/images`、`/api/v1/wallpaper/*`。壁纸请求会先在主站完成 Key 校验和额度扣减，再转发到被控端；超时、报错或返回非 2xx 时自动尝试下一个节点。
 
 ### 第二套（edge）部署
 

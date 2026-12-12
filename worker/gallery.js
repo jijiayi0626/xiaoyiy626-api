@@ -99,6 +99,91 @@ export async function handleCustomImages(request, env, mode, version = 'v2') {
   });
 }
 
+/* ---------------- 公开：图库列表 ---------------- */
+
+function publicImage(image) {
+  return {
+    id: image.id,
+    url: image.url,
+    thumb: image.thumb || image.url,
+    title: image.title || '',
+    from: image.from || '',
+    category: image.category || '未分类',
+    tags: Array.isArray(image.tags) ? image.tags : [],
+    author: image.author || '',
+    license: image.license || '',
+    resolution: image.resolution || (image.width && image.height ? `${image.width}×${image.height}` : ''),
+    width: image.width || 0,
+    height: image.height || 0,
+    created_at: image.created_at,
+  };
+}
+
+export async function handleGalleryList(request, env) {
+  const url = new URL(request.url);
+  const settings = await getSettings(env);
+  if (!settings.customGalleryEnabled) {
+    return json({ code: 200, data: { items: [], total: 0, categories: [], tags: [] } });
+  }
+
+  let images = await getImages(env);
+  const config = await getUpstreamConfig(env);
+  if (!images.length && config.enabled) {
+    const proxied = await proxyUpstream(request, env, `/api/gallery/images${url.search}`);
+    if (proxied) return proxied;
+  }
+
+  const category = (url.searchParams.get('category') || '').trim();
+  const tag = (url.searchParams.get('tag') || '').trim().toLowerCase();
+  const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+  const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
+  const size = Math.min(60, Math.max(1, Number(url.searchParams.get('size')) || 24));
+
+  const categories = new Map();
+  const tagMap = new Map();
+  for (const image of images) {
+    const key = image.category || '未分类';
+    categories.set(key, (categories.get(key) || 0) + 1);
+    for (const item of image.tags || []) {
+      tagMap.set(item, (tagMap.get(item) || 0) + 1);
+    }
+  }
+
+  let list = [...images];
+  if (category && category !== '全部') {
+    list = list.filter((item) => (item.category || '未分类') === category);
+  }
+  if (tag) {
+    list = list.filter((item) => (item.tags || []).some((t) => String(t).toLowerCase() === tag));
+  }
+  if (q) {
+    list = list.filter((item) =>
+      `${item.title} ${item.from} ${item.category} ${item.author} ${(item.tags || []).join(' ')}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }
+  list.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const total = list.length;
+
+  return json({
+    code: 200,
+    data: {
+      items: list.slice((page - 1) * size, page * size).map(publicImage),
+      total,
+      page,
+      size,
+      categories: [...categories.entries()]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count),
+      tags: [...tagMap.entries()]
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 24),
+    },
+  });
+}
+
 /* ---------------- 后台：图源与图库 ---------------- */
 
 export async function adminProviderList(request, env) {

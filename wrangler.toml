@@ -41,3 +41,5 @@ new_sqlite_classes = ["UsageCounter"]
 
 [vars]
 APP_VERSION = "0.0.0.2"
+NODE_ROLE = "master"
+NODE_NAME = "主站"

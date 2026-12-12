@@ -24,3 +24,6 @@ new_sqlite_classes = ["UsageCounter"]
 
 [vars]
 APP_VERSION = "0.0.0.2-edge"
+NODE_ROLE = "edge"
+NODE_NAME = "边缘节点"
+MASTER_API_BASE = "https://api.inumc.dpdns.org"

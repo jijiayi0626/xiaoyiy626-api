@@ -126,6 +126,13 @@
     border-color: var(--accent);
 }
 
+.theme-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    color: var(--accent);
+}
+
 .site-main {
     flex: 1;
     width: 100%;

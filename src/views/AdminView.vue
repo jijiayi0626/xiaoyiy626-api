@@ -57,19 +57,14 @@ const settings = ref({
   aiDefaultModel: '',
 });
 
+const nodeInfo = ref({ role: 'master', name: '主站', master: '', version: '' });
 const upstream = ref({
   enabled: false,
-  baseUrl: '',
   mode: 'fallback',
-  apiKey: '',
-  token: '',
-  hasApiKey: false,
-  hasToken: false,
-  apiKeyHint: '',
-  tokenHint: '',
-  clearApiKey: false,
-  clearToken: false,
+  nodes: [],
 });
+const nodeStats = ref([]);
+const nodeStatsLoading = ref(false);
 
 const quotes = reactive({ items: [], total: 0, page: 1, size: 10, q: '' });
 const quoteForm = reactive({
@@ -197,6 +192,17 @@ function logout() {
   ai.endpoints = [];
 }
 
+async function loadNodeInfo() {
+  try {
+    nodeInfo.value = await adminFetch('/api/node/info');
+  } catch {
+    nodeInfo.value = { role: 'master', name: '主站', master: '', version: '' };
+  }
+  if (nodeInfo.value.role !== 'master' && activeTab.value === 'upstream') {
+    activeTab.value = 'overview';
+  }
+}
+
 async function loadSettings() {
   settings.value = await adminFetch('/api/admin/settings');
   applyUpstream(settings.value.upstream);
@@ -204,12 +210,24 @@ async function loadSettings() {
 
 function applyUpstream(data = {}) {
   upstream.value = {
-    ...upstream.value,
-    ...data,
-    apiKey: '',
-    token: '',
-    clearApiKey: false,
-    clearToken: false,
+    enabled: Boolean(data.enabled),
+    mode: data.mode || 'fallback',
+    nodes: (data.nodes || []).map((node, index) => ({
+      id: node.id || '',
+      name: node.name || `节点 ${index + 1}`,
+      baseUrl: node.baseUrl || '',
+      enabled: node.enabled !== false,
+      priority: Number(node.priority) || index + 1,
+      note: node.note || '',
+      apiKey: '',
+      token: '',
+      hasApiKey: Boolean(node.hasApiKey),
+      hasToken: Boolean(node.hasToken),
+      apiKeyHint: node.apiKeyHint || '',
+      tokenHint: node.tokenHint || '',
+      clearApiKey: false,
+      clearToken: false,
+    })),
   };
 }
 
@@ -217,18 +235,60 @@ async function loadUpstream() {
   const data = await adminFetch('/api/admin/settings');
   settings.value = data;
   applyUpstream(data.upstream);
+  await loadNodeStats();
+}
+
+async function loadNodeStats() {
+  nodeStatsLoading.value = true;
+  try {
+    const data = await adminFetch('/api/admin/upstream/stats');
+    nodeStats.value = data.nodes || [];
+  } finally {
+    nodeStatsLoading.value = false;
+  }
+}
+
+function addUpstreamNode() {
+  upstream.value.nodes.push({
+    id: '',
+    name: `节点 ${upstream.value.nodes.length + 1}`,
+    baseUrl: '',
+    enabled: true,
+    priority: upstream.value.nodes.length + 1,
+    note: '',
+    apiKey: '',
+    token: '',
+    hasApiKey: false,
+    hasToken: false,
+    apiKeyHint: '',
+    tokenHint: '',
+    clearApiKey: false,
+    clearToken: false,
+  });
+}
+
+function removeUpstreamNode(index) {
+  if (!window.confirm('确定删除这个上游节点？')) return;
+  upstream.value.nodes.splice(index, 1);
 }
 
 async function saveUpstream() {
   const payload = {
     enabled: Boolean(upstream.value.enabled),
-    baseUrl: upstream.value.baseUrl,
     mode: upstream.value.mode,
+    nodes: upstream.value.nodes.map((node) => ({
+      id: node.id || undefined,
+      name: node.name,
+      baseUrl: node.baseUrl,
+      enabled: node.enabled,
+      priority: node.priority,
+      note: node.note,
+      ...(node.apiKey ? { apiKey: node.apiKey } : {}),
+      ...(node.token ? { token: node.token } : {}),
+      ...(node.clearApiKey ? { clearApiKey: true } : {}),
+      ...(node.clearToken ? { clearToken: true } : {}),
+    })),
   };
-  if (upstream.value.apiKey) payload.apiKey = upstream.value.apiKey;
-  if (upstream.value.token) payload.token = upstream.value.token;
-  if (upstream.value.clearApiKey) payload.clearApiKey = true;
-  if (upstream.value.clearToken) payload.clearToken = true;
 
   const data = await adminFetch('/api/admin/settings', {
     method: 'PUT',
@@ -236,7 +296,8 @@ async function saveUpstream() {
   });
   settings.value = data;
   applyUpstream(data.upstream);
-  flash('上游配置已保存');
+  await loadNodeStats();
+  flash('上游节点已保存');
 }
 
 async function saveSettings(patch) {
@@ -304,6 +365,7 @@ async function loadAll() {
   busy.value = true;
   error.value = '';
   try {
+    await loadNodeInfo();
     await loadSettings();
     if (activeTab.value === 'overview') await loadOverview();
     if (activeTab.value === 'quotes') await loadQuotes();
@@ -321,6 +383,7 @@ async function loadAll() {
 }
 
 async function switchTab(tab) {
+  if (nodeInfo.value.role !== 'master' && tab === 'upstream') return;
   activeTab.value = tab;
   busy.value = true;
   error.value = '';
@@ -930,6 +993,9 @@ onMounted(async () => {
     <template v-else>
       <div class="admin-topbar">
         <div class="tab-buttons" style="margin-bottom: 0;">
+          <span class="node-role-badge" :class="nodeInfo.role === 'master' ? 'master' : 'edge'">
+            {{ nodeInfo.role === 'master' ? '主控端' : '被控端' }}
+          </span>
           <button class="tab-btn" :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">概览</button>
           <button class="tab-btn" :class="{ active: activeTab === 'quotes' }" @click="switchTab('quotes')">一言库</button>
           <button class="tab-btn" :class="{ active: activeTab === 'gallery' }" @click="switchTab('gallery')">图库</button>
@@ -937,7 +1003,14 @@ onMounted(async () => {
           <button class="tab-btn" :class="{ active: activeTab === 'keys' }" @click="switchTab('keys')">密钥</button>
           <button class="tab-btn" :class="{ active: activeTab === 'codes' }" @click="switchTab('codes')">兑换码</button>
           <button class="tab-btn" :class="{ active: activeTab === 'ai' }" @click="switchTab('ai')">AI 通道</button>
-          <button class="tab-btn" :class="{ active: activeTab === 'upstream' }" @click="switchTab('upstream')">上游节点</button>
+          <button
+            v-if="nodeInfo.role === 'master'"
+            class="tab-btn"
+            :class="{ active: activeTab === 'upstream' }"
+            @click="switchTab('upstream')"
+          >
+            上游节点
+          </button>
         </div>
         <div class="admin-topbar-right">
           <span class="muted" style="font-size: 0.78rem;">v{{ APP_VERSION }}</span>
@@ -960,6 +1033,29 @@ onMounted(async () => {
           <span v-if="busy" class="loading"></span> 加载中…
         </div>
         <template v-else>
+          <div class="node-role-panel" :class="nodeInfo.role === 'master' ? 'master' : 'edge'">
+            <div>
+              <div class="node-role-title">
+                {{ nodeInfo.role === 'master' ? '主控端' : '被控端' }}
+                <span class="node-role-dot"></span>
+              </div>
+              <p class="node-role-desc">
+                {{ nodeInfo.role === 'master'
+                  ? '负责用户、API Key、套餐与额度，并调度多个上游节点。'
+                  : '本节点只作为数据源，不管理用户与上游，由主控端统一调度。' }}
+              </p>
+            </div>
+            <div class="node-role-meta">
+              <span>节点：{{ nodeInfo.name || '未命名' }}</span>
+              <span v-if="nodeInfo.role === 'master'">上游节点：{{ upstream.nodes.length }} 个</span>
+              <span v-else>
+                连接的主控：
+                <a v-if="nodeInfo.master" :href="nodeInfo.master" target="_blank" rel="noreferrer">{{ nodeInfo.master }}</a>
+                <span v-else>未配置</span>
+              </span>
+            </div>
+          </div>
+
           <div class="admin-stats">
             <div class="stat-card"><div class="stat-value">{{ overview.quotes }}</div><div class="stat-label">自定义一言</div></div>
             <div class="stat-card"><div class="stat-value">{{ overview.images }}</div><div class="stat-label">壁纸 / 图库</div></div>
@@ -1530,73 +1626,161 @@ onMounted(async () => {
       </div>
 
       <!-- 上游节点 -->
-      <div v-show="activeTab === 'upstream'" class="admin-grid">
+      <div v-show="activeTab === 'upstream'" class="upstream-layout">
         <div class="panel">
-          <h2 class="panel-title">主站反向代理</h2>
+          <div class="panel-head-row">
+            <h2 class="panel-title">上游节点</h2>
+            <button class="btn btn-secondary btn-sm" @click="addUpstreamNode">添加节点</button>
+          </div>
           <p class="muted" style="font-size: 0.78rem; line-height: 1.7; margin-bottom: 1rem;">
-            主站继续校验 API Key 和每日额度，把数据请求转发到第二套部署。Key / Token 留空表示保持原值。
+            主站继续校验 API Key 和每日额度，按优先级依次请求上游节点，失败时自动尝试下一个，最后回退本地。
+            Key / Token 留空表示保持原值。
           </p>
 
-          <div class="form-group">
-            <label class="form-label">启用上游</label>
-            <select v-model="upstream.enabled" class="form-input">
-              <option :value="false">关闭：只使用本地数据</option>
-              <option :value="true">开启：允许转发到第二套</option>
-            </select>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">启用上游</label>
+              <select v-model="upstream.enabled" class="form-input">
+                <option :value="false">关闭：只使用本地数据</option>
+                <option :value="true">开启：允许转发到上游</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">代理模式</label>
+              <select v-model="upstream.mode" class="form-input">
+                <option value="fallback">本地优先：本地为空或找不到时用上游</option>
+                <option value="always">上游优先：先请求上游，失败后回退本地</option>
+              </select>
+            </div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">上游地址</label>
-            <input v-model="upstream.baseUrl" class="form-input" placeholder="https://api2.example.com" />
+          <div v-if="!upstream.nodes.length" class="empty-state">还没有上游节点，点击右上角添加。</div>
+          <div v-else class="upstream-node-list">
+            <div v-for="(node, index) in upstream.nodes" :key="node.id || index" class="upstream-node-card">
+              <div class="upstream-node-head">
+                <div class="upstream-node-title">
+                  <span class="node-index">#{{ index + 1 }}</span>
+                  <input v-model="node.name" class="form-input node-name-input" placeholder="节点名称" />
+                  <label class="mini-toggle">
+                    <input v-model="node.enabled" type="checkbox" />启用
+                  </label>
+                </div>
+                <button class="btn btn-warning btn-sm" @click="removeUpstreamNode(index)">删除</button>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">上游地址</label>
+                <input v-model="node.baseUrl" class="form-input" placeholder="https://api2.example.com" />
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">优先级</label>
+                  <input v-model.number="node.priority" type="number" min="1" class="form-input" />
+                </div>
+                <div class="form-group">
+                  <label class="form-label">备注</label>
+                  <input v-model="node.note" class="form-input" placeholder="如：香港节点 / 备用线路" />
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label class="form-label">上游 Token</label>
+                  <input
+                    v-model="node.token"
+                    type="password"
+                    class="form-input"
+                    :placeholder="node.hasToken ? `已配置 ${node.tokenHint}，留空保持不变` : '服务端 X-Upstream-Token'"
+                  />
+                  <label v-if="node.hasToken" class="mini-toggle" style="margin-top: 0.35rem;">
+                    <input v-model="node.clearToken" type="checkbox" />清除已有 Token
+                  </label>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">上游 API Key</label>
+                  <input
+                    v-model="node.apiKey"
+                    type="password"
+                    class="form-input"
+                    :placeholder="node.hasApiKey ? `已配置 ${node.apiKeyHint}，留空保持不变` : '可选，壁纸接口鉴权'"
+                  />
+                  <label v-if="node.hasApiKey" class="mini-toggle" style="margin-top: 0.35rem;">
+                    <input v-model="node.clearApiKey" type="checkbox" />清除已有 Key
+                  </label>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="form-group">
-            <label class="form-label">上游 API Key</label>
-            <input
-              v-model="upstream.apiKey"
-              class="form-input"
-              :placeholder="upstream.hasApiKey ? `已配置 ${upstream.apiKeyHint}，留空保持不变` : '第二套部署创建的 API Key'"
-            />
-            <label v-if="upstream.hasApiKey" class="mini-toggle" style="margin-top: 0.4rem;">
-              <input v-model="upstream.clearApiKey" type="checkbox" />清除已有 Key
-            </label>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">上游 Token（可选）</label>
-            <input
-              v-model="upstream.token"
-              class="form-input"
-              :placeholder="upstream.hasToken ? `已配置 ${upstream.tokenHint}，留空保持不变` : '服务端 X-Upstream-Token'"
-            />
-            <label v-if="upstream.hasToken" class="mini-toggle" style="margin-top: 0.4rem;">
-              <input v-model="upstream.clearToken" type="checkbox" />清除已有 Token
-            </label>
-          </div>
-
-          <div class="form-group">
-            <label class="form-label">代理模式</label>
-            <select v-model="upstream.mode" class="form-input">
-              <option value="fallback">本地优先：本地为空或找不到时用上游</option>
-              <option value="always">上游优先：先请求上游，失败后回退本地</option>
-            </select>
-          </div>
-
-          <button class="btn" :disabled="busy" @click="saveUpstream">保存上游配置</button>
+          <button class="btn" :disabled="busy" @click="saveUpstream">保存全部节点</button>
         </div>
 
         <div class="panel">
-          <h2 class="panel-title">接入步骤</h2>
-          <ol class="upstream-steps">
-            <li>在第二套部署创建 API Key，套餐建议选高额度。</li>
-            <li>把第二套地址填到左侧，例如 <code>https://api2.example.com</code>。</li>
-            <li>填入第二套的 API Key；如有服务端 Token 也一并填入。</li>
-            <li>选择「本地优先」或「上游优先」，保存后最多 30 秒生效。</li>
-          </ol>
-          <p class="muted" style="font-size: 0.76rem; line-height: 1.75; margin-top: 1rem;">
-            壁纸请求会先在主站校验用户 Key 和额度，再转发给第二套；句子和图片接口按模式转发。
-            上游超时、报错或返回非 2xx 时会自动回退到主站本地数据。
+          <div class="panel-head-row">
+            <h2 class="panel-title">节点状态与消耗</h2>
+            <button class="btn btn-secondary btn-sm" :disabled="nodeStatsLoading" @click="loadNodeStats">
+              {{ nodeStatsLoading ? '刷新中…' : '刷新' }}
+            </button>
+          </div>
+          <p class="muted" style="font-size: 0.76rem; line-height: 1.7; margin-bottom: 1rem;">
+            被控端的今日请求、KV 读取和 Durable Object 消耗会在这里汇总显示。
           </p>
+
+          <div v-if="nodeStatsLoading && !nodeStats.length" class="empty-state">
+            <span class="loading"></span> 正在读取节点状态…
+          </div>
+          <div v-else-if="!nodeStats.length" class="empty-state">暂无上游节点</div>
+          <div v-else class="node-stat-list">
+            <div
+              v-for="item in nodeStats"
+              :key="item.id"
+              class="node-stat-card"
+              :class="{ offline: !item.stats.online }"
+            >
+              <div class="node-stat-head">
+                <div class="node-stat-name">
+                  <span class="status-dot" :class="item.stats.online ? 'ok' : 'bad'"></span>
+                  <strong>{{ item.name }}</strong>
+                  <span class="node-stat-url">{{ item.baseUrl }}</span>
+                </div>
+                <span class="node-state">{{ item.stats.online ? '在线' : '离线' }}</span>
+              </div>
+
+              <div v-if="item.stats.online" class="node-metrics">
+                <div>
+                  <span>今日请求</span>
+                  <strong>{{ formatNumber(item.stats.usage?.dayCount) }}</strong>
+                </div>
+                <div>
+                  <span>KV 读取</span>
+                  <strong>{{ formatNumber(item.stats.estimate?.kvReads) }}</strong>
+                </div>
+                <div>
+                  <span>DO 请求</span>
+                  <strong>{{ formatNumber(item.stats.estimate?.doRequests) }}</strong>
+                </div>
+                <div>
+                  <span>句子 / 图片</span>
+                  <strong>{{ formatNumber(item.stats.quotes) }} / {{ formatNumber(item.stats.images) }}</strong>
+                </div>
+              </div>
+              <p v-else class="node-error">{{ item.stats.error || '连接失败' }}</p>
+
+              <div v-if="item.stats.online" class="node-stat-meta">
+                <span>角色：{{ item.stats.role === 'edge' ? '被控端' : '主控端' }}</span>
+                <span>版本：{{ item.stats.version }}</span>
+                <span>读取时间：{{ formatTime(item.stats.checked_at) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <ol class="upstream-steps" style="margin-top: 1.25rem;">
+            <li>在第二套部署创建 API Key，套餐建议选高额度。</li>
+            <li>把第二套地址填入节点，例如 <code>https://api2.example.com</code>。</li>
+            <li>填入上游 Token 或 API Key；多个节点按优先级依次尝试。</li>
+            <li>保存后最多 30 秒生效，可在右侧查看节点状态与今日消耗。</li>
+          </ol>
         </div>
       </div>
     </template>
@@ -1944,5 +2128,260 @@ onMounted(async () => {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border-radius: 4px;
   padding: 0.08rem 0.3rem;
+}
+
+/* ---------- 节点角色 ---------- */
+
+.panel-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.panel-head-row .panel-title {
+  margin-bottom: 0;
+}
+
+.node-role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.26rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border: 1px solid transparent;
+  margin-right: 0.45rem;
+  white-space: nowrap;
+}
+
+.node-role-badge.master {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.node-role-badge.edge {
+  color: var(--accent3);
+  background: color-mix(in srgb, var(--accent3) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent3) 32%, transparent);
+}
+
+.node-role-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.15rem;
+  border-radius: 14px;
+  border: 1px solid var(--rule);
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%),
+    var(--bg2);
+  margin-bottom: 1.25rem;
+}
+
+.node-role-panel.edge {
+  background:
+    radial-gradient(circle at 0% 0%, color-mix(in srgb, var(--accent3) 16%, transparent), transparent 62%),
+    var(--bg2);
+}
+
+.node-role-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+
+.node-role-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--success) 18%, transparent);
+}
+
+.node-role-desc {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.7;
+  color: var(--muted);
+  max-width: 62ch;
+}
+
+.node-role-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  max-width: 320px;
+}
+
+.node-role-meta a {
+  color: var(--accent);
+  word-break: break-all;
+}
+
+/* ---------- 多节点上游 ---------- */
+
+.upstream-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 1.1rem;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .upstream-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.upstream-node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.upstream-node-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.upstream-node-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.upstream-node-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.node-index {
+  flex: none;
+  padding: 0.16rem 0.42rem;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.node-name-input {
+  max-width: 220px;
+}
+
+.node-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+
+.node-stat-card {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--bg);
+  transition: border-color 0.2s ease;
+}
+
+.node-stat-card.offline {
+  border-color: color-mix(in srgb, var(--error) 34%, var(--rule));
+}
+
+.node-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.node-stat-name {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  font-size: 0.84rem;
+  min-width: 0;
+}
+
+.node-stat-url {
+  margin-left: 0.45rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.node-state {
+  flex: none;
+  padding: 0.12rem 0.52rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.node-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+
+.node-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  background: var(--bg2);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.node-metrics strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.node-stat-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 0.6rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.node-error {
+  margin: 0.6rem 0 0;
+  font-size: 0.72rem;
+  color: var(--error);
+}
+
+.status-dot.bad {
+  background: var(--error);
 }
 </style>

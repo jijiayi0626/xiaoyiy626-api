@@ -20,7 +20,8 @@ import {
   saveUpstreamConfig,
 } from './store.js';
 import { getAiRuntime } from './ai.js';
-import { getGlobalUsage } from './usage.js';
+import { estimateUsage, getGlobalUsage } from './usage.js';
+import { fetchNodeStats } from './upstream.js';
 
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -67,18 +68,7 @@ export async function handleAdminOverview(request, env) {
   const activeKeys = keys.filter((item) => !item.revoked);
   const usage = await getGlobalUsage(env);
   const counts = usage.endpoints || {};
-  const n = (name) => Number(counts[name]) || 0;
-
-  const kvReads =
-    n('wallpaper') * 3 +
-    n('quote') * 1 +
-    n('hitokoto') * 2 +
-    n('images') * 1 +
-    n('ai') * 2 +
-    n('account') * 2 +
-    n('admin') * 3 +
-    n('other') * 1;
-  const doRequests = (Number(usage.dayCount) || 0) + n('wallpaper');
+  const estimate = estimateUsage(usage);
 
   return json({
     code: 200,
@@ -97,11 +87,7 @@ export async function handleAdminOverview(request, env) {
         minute: Number(usage.minuteCount) || 0,
         total: Number(usage.total) || 0,
         endpoints: counts,
-        estimate: {
-          workerRequests: Number(usage.dayCount) || 0,
-          kvReads,
-          doRequests,
-        },
+        estimate,
         free: {
           workerRequests: 100000,
           kvReads: 100000,
@@ -132,13 +118,40 @@ function maskSecret(value) {
 function publicUpstream(config) {
   return {
     enabled: config.enabled,
-    baseUrl: config.baseUrl,
     mode: config.mode,
-    hasApiKey: Boolean(config.apiKey),
-    hasToken: Boolean(config.token),
-    apiKeyHint: maskSecret(config.apiKey),
-    tokenHint: maskSecret(config.token),
+    nodes: (config.nodes || []).map((node) => ({
+      id: node.id,
+      name: node.name,
+      baseUrl: node.baseUrl,
+      enabled: node.enabled,
+      priority: node.priority,
+      note: node.note || '',
+      hasApiKey: Boolean(node.apiKey),
+      hasToken: Boolean(node.token),
+      apiKeyHint: maskSecret(node.apiKey),
+      tokenHint: maskSecret(node.token),
+    })),
   };
+}
+
+export async function handleAdminNodeStats(request, env) {
+  const config = await getUpstreamConfig(env);
+  const nodes = await Promise.all(
+    (config.nodes || []).map(async (node) => {
+      const publicNode = publicUpstream({ ...config, nodes: [node] }).nodes[0];
+      const stats = node.baseUrl ? await fetchNodeStats(node) : { online: false, error: '未配置地址' };
+      return { ...publicNode, stats };
+    })
+  );
+  return json({
+    code: 200,
+    data: {
+      enabled: config.enabled,
+      mode: config.mode,
+      nodes,
+      checked_at: new Date().toISOString(),
+    },
+  });
 }
 
 export async function handleAdminSettingsGet(request, env) {

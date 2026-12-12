@@ -25,32 +25,35 @@ const endpoints = [
 
 const features = [
   {
-    icon: '⟳',
+    paths: ['M20.5 12a8.5 8.5 0 1 1-2.5-6', 'M20.5 4.5V10H15'],
     title: '每日轮换',
     desc: '今日一图按北京时间自然日固定，适合作为网站每日背景或锁屏推荐。',
   },
   {
-    icon: '⛶',
+    paths: ['M4 5.5h16v13H4z', 'M4 15l4.5-4.5 3.5 3.5 3-3L20 15.5', 'M9 8.6a1.2 1.2 0 1 0 0 .01'],
     title: '4K 原图直链',
     desc: '返回原图与缩略图地址，图片由自有图库或授权图源托管，可直接用于网页与 App。',
   },
   {
-    icon: '⌘',
+    paths: [
+      'M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0l-7.2-7.2a2 2 0 0 1-.6-1.4V4.8a2 2 0 0 1 2-2H12a2 2 0 0 1 1.4.6l7.2 7.2a2 2 0 0 1 0 2.8Z',
+      'M7.6 8.4a1.1 1.1 0 1 0 0 .01',
+    ],
     title: '分类与标签',
     desc: '按自然、城市、极简、动漫等分类筛选，也支持标签组合，返回结构稳定。',
   },
   {
-    icon: '⧉',
+    paths: ['M12 3 3 7.5l9 4.5 9-4.5L12 3Z', 'M3 12l9 4.5 9-4.5', 'M3 16.5 12 21l9-4.5'],
     title: '桌面 / 锁屏配对',
     desc: '一次请求返回两张不重复的壁纸，适合做手机壁纸轮换与桌面小组件。',
   },
   {
-    icon: '⚖',
+    paths: ['M12 3 5 6v5c0 4.6 3 7.6 7 9 4-1.4 7-4.4 7-9V6l-7-3Z', 'm9 11.8 2.1 2.1L15.5 9.6'],
     title: '授权信息可查',
     desc: '每张图可附带作者、来源与授权说明，商业使用前可逐图确认。',
   },
   {
-    icon: '⏱',
+    paths: ['M4.5 18a8 8 0 1 1 15 0', 'M12 13.5 16 9.5', 'M4.5 18h15'],
     title: '限流与用量',
     desc: '每个 Key 独立计量，响应头返回套餐、剩余额度与限流信息，便于客户端退避。',
   },
@@ -202,6 +205,7 @@ with open('wallpaper.jpg', 'wb') as f:
       </p>
       <div class="wallpaper-cta">
         <router-link class="btn" to="/console">免费创建 API Key</router-link>
+        <router-link class="btn btn-secondary" to="/gallery">浏览壁纸图库</router-link>
         <router-link class="btn btn-secondary" to="/pricing">查看套餐</router-link>
       </div>
       <div class="wallpaper-stats">
@@ -390,7 +394,20 @@ with open('wallpaper.jpg', 'wb') as f:
 
     <div class="feature-grid">
       <div v-for="item in features" :key="item.title" class="feature-card">
-        <div class="feature-icon">{{ item.icon }}</div>
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              v-for="path in item.paths"
+              :key="path"
+              :d="path"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
         <h3>{{ item.title }}</h3>
         <p>{{ item.desc }}</p>
       </div>
@@ -682,6 +699,11 @@ with open('wallpaper.jpg', 'wb') as f:
   color: var(--accent);
   font-size: 1rem;
   margin-bottom: 0.7rem;
+}
+
+.feature-icon svg {
+  width: 18px;
+  height: 18px;
 }
 
 .feature-card h3 {

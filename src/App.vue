@@ -14,6 +14,7 @@ const navGroups = [
     items: [
       { to: '/hitokoto', label: '每日一句', desc: '随机一言 · 1280 条句子' },
       { to: '/wallpaper', label: '每日一图', desc: '壁纸轮换 · API Key' },
+      { to: '/gallery', label: '壁纸图库', desc: '分类筛选 · 授权可查' },
     ],
   },
   {
@@ -117,7 +118,25 @@ function handleDocumentClick(event) {
       </nav>
 
       <button class="theme-toggle" type="button" :title="`当前：${theme === 'dark' ? '深色' : '浅色'}主题`" @click="toggleTheme">
-        <span>{{ theme === 'dark' ? '🌙' : '☀️' }}</span>
+        <svg v-if="theme === 'dark'" class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <svg v-else class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7" />
+          <path
+            d="M12 2.6v2.2M12 19.2v2.2M4.6 12H2.4M21.6 12h-2.2M6.4 6.4 4.8 4.8M19.2 19.2l-1.6-1.6M17.6 6.4l1.6-1.6M4.8 19.2l1.6-1.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          />
+        </svg>
         <span class="theme-label">{{ theme === 'dark' ? '深色' : '浅色' }}</span>
       </button>
     </div>
