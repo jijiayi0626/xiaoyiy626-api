@@ -156,6 +156,10 @@ function handleDocumentClick(event) {
 </template>
 
 <style scoped>
+.site-nav {
+  overflow: visible;
+}
+
 .nav-group {
   position: relative;
 }
