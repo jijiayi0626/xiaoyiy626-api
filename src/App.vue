@@ -54,7 +54,11 @@ onMounted(loadFooterQuote);
   </header>
 
   <main class="site-main">
-    <router-view />
+    <router-view v-slot="{ Component }">
+      <transition name="page" mode="out-in">
+        <component :is="Component" />
+      </transition>
+    </router-view>
   </main>
 
   <footer class="site-footer">
@@ -82,48 +86,67 @@ onMounted(loadFooterQuote);
 </template>
 
 <style scoped>
+.page-enter-active,
+.page-leave-active {
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
 .footer-quote {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 1.4rem 1.5rem 0.2rem;
+  padding: 1.5rem 1.5rem 0.2rem;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.8rem;
-  flex-wrap: wrap;
+  gap: 0.35rem;
 }
 
 .footer-quote-link {
   display: inline-flex;
   align-items: baseline;
-  gap: 0.4rem;
+  gap: 0.45rem;
   flex-wrap: wrap;
   justify-content: center;
   text-decoration: none;
   color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.7;
-  padding: 0.45rem 0.9rem;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  transition: border-color 0.2s, background 0.2s, color 0.2s;
+  font-size: 0.88rem;
+  line-height: 1.75;
+  padding: 0.65rem 1.2rem;
+  border-radius: 14px;
+  border: 1px solid var(--rule);
+  background: color-mix(in srgb, var(--bg2) 66%, transparent);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.2s, background 0.2s, color 0.2s, transform 0.2s;
 }
 
 .footer-quote-link:hover {
-  border-color: var(--rule);
-  background: var(--bg2);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+  background: color-mix(in srgb, var(--bg2) 92%, transparent);
   color: var(--ink);
+  transform: translateY(-1px);
 }
 
 .footer-quote-mark {
-  color: var(--accent);
-  font-size: 1.2rem;
+  color: var(--accent3);
+  font-size: 1.35rem;
   line-height: 1;
   font-family: Georgia, 'Times New Roman', serif;
 }
 
 .footer-quote-text {
   color: var(--ink);
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
+  letter-spacing: 0.02em;
 }
 
 .footer-quote-meta {
@@ -134,6 +157,7 @@ onMounted(loadFooterQuote);
 .footer-quote-hint {
   font-size: 0.7rem;
   color: var(--muted);
-  opacity: 0.75;
+  opacity: 0.72;
+  letter-spacing: 0.04em;
 }
 </style>

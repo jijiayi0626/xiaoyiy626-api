@@ -300,11 +300,18 @@ export async function adminQuoteBulk(request, env) {
   if (rawItems.length > 1000) return fail('单次最多导入 1000 条', 400);
 
   const list = await getQuotes(env);
+  const existingIds = new Set(list.map((item) => item.id).filter(Boolean));
   let added = 0;
   let skipped = 0;
   for (const item of rawItems) {
     try {
-      list.unshift(normalizeQuote(item));
+      const quote = normalizeQuote(item);
+      if (existingIds.has(quote.id)) {
+        skipped += 1;
+        continue;
+      }
+      existingIds.add(quote.id);
+      list.unshift(quote);
       added += 1;
     } catch {
       skipped += 1;

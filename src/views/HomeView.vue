@@ -1,5 +1,20 @@
 <script setup>
+import { onMounted, ref } from 'vue';
 import { APP_VERSION, SITE_DOMAIN, GITHUB_URL } from '../lib/version';
+
+const featuredQuote = ref(null);
+
+async function loadFeaturedQuote() {
+  try {
+    const res = await fetch(`/api/quote/random?ts=${Date.now()}`);
+    const payload = await res.json().catch(() => ({}));
+    if (res.ok && payload.data?.id) featuredQuote.value = payload.data;
+  } catch {
+    /* 句子库为空时隐藏 */
+  }
+}
+
+onMounted(loadFeaturedQuote);
 
 const modules = [
   {
@@ -129,6 +144,27 @@ const endpoints = [
       </div>
     </section>
 
+    <section v-if="featuredQuote" class="home-quote">
+      <div class="home-quote-head">
+        <span class="home-quote-label">今日一句</span>
+        <span class="home-quote-tag">{{ featuredQuote.typeName }}</span>
+      </div>
+      <router-link :to="`/quote/${featuredQuote.id}`" class="home-quote-text">
+        “{{ featuredQuote.text }}”
+      </router-link>
+      <div class="home-quote-foot">
+        <span class="home-quote-meta">
+          —— {{ featuredQuote.from_who || '佚名' }}
+          <template v-if="featuredQuote.from">《{{ featuredQuote.from }}》</template>
+          <template v-if="featuredQuote.dynasty"> · {{ featuredQuote.dynasty }}</template>
+        </span>
+        <div class="home-quote-actions">
+          <router-link class="btn btn-secondary btn-sm" :to="`/quote/${featuredQuote.id}`">查看出处与赏析</router-link>
+          <button class="btn btn-secondary btn-sm" @click="loadFeaturedQuote">换一句</button>
+        </div>
+      </div>
+    </section>
+
     <div class="modules-grid">
       <router-link v-for="item in modules" :key="item.to" :to="item.to" class="module-card">
         <div class="card-icon" :style="{ color: item.color }">{{ item.icon }}</div>
@@ -168,13 +204,3 @@ const endpoints = [
     </p>
   </div>
 </template>
-
-<style scoped>
-.card-icon {
-  font-size: 1.9rem;
-  margin-bottom: 0.7rem;
-  font-weight: 800;
-  line-height: 1.2;
-  letter-spacing: -0.02em;
-}
-</style>

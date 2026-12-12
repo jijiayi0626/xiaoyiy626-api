@@ -210,7 +210,7 @@ watch(() => route.params.id, load);
 .quote-detail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 1.5rem;
+  gap: 1.6rem;
   align-items: start;
 }
 
@@ -220,14 +220,27 @@ watch(() => route.params.id, load);
   }
 }
 
+.quote-side {
+  position: sticky;
+  top: 88px;
+}
+
+@media (max-width: 960px) {
+  .quote-side {
+    position: static;
+  }
+}
+
 .quote-hero {
   position: relative;
-  padding: 2.5rem 2rem;
+  padding: 2.8rem 2.2rem;
   overflow: hidden;
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--rule));
+  box-shadow: var(--shadow-md);
   background:
-    radial-gradient(circle at 90% 6%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 48%),
-    radial-gradient(circle at 4% 96%, color-mix(in srgb, var(--accent2) 14%, transparent), transparent 48%),
-    var(--bg2);
+    radial-gradient(circle at 90% 6%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 48%),
+    radial-gradient(circle at 4% 96%, color-mix(in srgb, var(--accent3) 16%, transparent), transparent 48%),
+    color-mix(in srgb, var(--bg2) 96%, transparent);
 }
 
 .quote-hero::before {
@@ -262,10 +275,12 @@ watch(() => route.params.id, load);
 .detail-text {
   position: relative;
   z-index: 1;
-  font-size: clamp(1.4rem, 2.8vw, 2.1rem);
-  line-height: 1.9;
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
+  font-size: clamp(1.55rem, 3vw, 2.3rem);
+  line-height: 1.95;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
+  text-shadow: 0 10px 30px color-mix(in srgb, var(--bg) 40%, transparent);
 }
 
 .detail-origin {
@@ -305,7 +320,8 @@ watch(() => route.params.id, load);
 }
 
 .detail-section {
-  margin-top: 1.25rem;
+  margin-top: 1.35rem;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 38%, transparent);
 }
 
 .detail-section h2 {
@@ -319,8 +335,9 @@ watch(() => route.params.id, load);
 
 .detail-section p {
   color: var(--ink);
-  font-size: 0.92rem;
-  line-height: 1.95;
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
+  font-size: 0.96rem;
+  line-height: 2.05;
   white-space: pre-wrap;
 }
 
@@ -357,17 +374,18 @@ watch(() => route.params.id, load);
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
-  padding: 0.65rem 0.75rem;
+  padding: 0.7rem 0.8rem;
   border: 1px solid var(--rule);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
   text-decoration: none;
-  transition: border-color 0.2s, transform 0.2s;
+  transition: border-color 0.2s, transform 0.2s, background 0.2s;
 }
 
 .related-item:hover {
-  border-color: var(--accent);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--rule));
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  transform: translateX(2px);
 }
 
 .related-text {

@@ -252,6 +252,9 @@ fetch('https://api.inumc.dpdns.org/api/hitokoto?encode=json')
           </div>
           <div class="quote-actions">
             <button class="btn btn-sm" :disabled="loading" @click="fetchQuote">换一句</button>
+            <router-link v-if="quote.uuid" class="btn btn-sm btn-secondary" :to="`/quote/${quote.uuid}`">
+              查看详情
+            </router-link>
             <button class="btn btn-sm btn-secondary" @click="copyQuote">{{ copied ? '已复制' : '复制句子' }}</button>
             <button class="btn btn-sm btn-secondary" @click="showRaw = !showRaw">
               {{ showRaw ? '收起 JSON' : '查看 JSON' }}

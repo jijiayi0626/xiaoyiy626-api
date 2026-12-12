@@ -3,33 +3,42 @@
    深色为默认主题，浅色通过 <html data-theme="light">
    ======================================== */
 :root {
-    --bg: #0f172a;
-    --bg2: #1e293b;
-    --bg3: #334155;
+    --bg: #0b1222;
+    --bg2: #151f34;
+    --bg3: #273449;
     --ink: #f8fafc;
     --muted: #94a3b8;
-    --accent: #3b82f6;
-    --accent2: #10b981;
-    --rule: #475569;
+    --accent: #4f8cff;
+    --accent2: #2dd4bf;
+    --accent3: #a78bfa;
+    --rule: #31415a;
     --error: #ef4444;
     --success: #10b981;
     --warning: #f59e0b;
-    --radius: 12px;
+    --radius: 14px;
+    --radius-lg: 20px;
+    --shadow-sm: 0 2px 10px rgba(2, 6, 23, 0.18);
+    --shadow-md: 0 18px 50px rgba(2, 6, 23, 0.28);
+    --shadow-lg: 0 30px 80px rgba(2, 6, 23, 0.38);
     color-scheme: dark;
 }
 
 [data-theme="light"] {
-    --bg: #f8fafc;
+    --bg: #f6f8fc;
     --bg2: #ffffff;
-    --bg3: #f1f5f9;
+    --bg3: #eef2f8;
     --ink: #0f172a;
     --muted: #64748b;
     --accent: #2563eb;
-    --accent2: #059669;
+    --accent2: #0d9488;
+    --accent3: #7c3aed;
     --rule: #e2e8f0;
     --error: #dc2626;
     --success: #059669;
     --warning: #d97706;
+    --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 18px 50px rgba(15, 23, 42, 0.09);
+    --shadow-lg: 0 30px 80px rgba(15, 23, 42, 0.12);
     color-scheme: light;
 }
 
@@ -48,10 +57,41 @@ html {
 body {
     font-family: 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Tahoma, Geneva, Verdana, sans-serif;
     line-height: 1.6;
-    background: var(--bg);
+    background:
+        radial-gradient(1100px 620px at 8% -12%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 62%),
+        radial-gradient(900px 520px at 96% 2%, color-mix(in srgb, var(--accent3) 10%, transparent), transparent 60%),
+        radial-gradient(700px 500px at 50% 108%, color-mix(in srgb, var(--accent2) 8%, transparent), transparent 62%),
+        var(--bg);
+    background-attachment: fixed;
     color: var(--ink);
     min-height: 100vh;
     transition: background 0.3s, color 0.3s;
+}
+
+::selection {
+    background: color-mix(in srgb, var(--accent) 70%, #fff);
+    color: #fff;
+}
+
+::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--muted) 35%, transparent);
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--accent) 55%, transparent);
+    background-clip: padding-box;
 }
 
 #app {
@@ -67,11 +107,6 @@ a {
 code,
 pre {
     font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', monospace;
-}
-
-::selection {
-    background: var(--accent);
-    color: #fff;
 }
 
 /* --- 表单元素 --- */
@@ -131,40 +166,48 @@ textarea.form-input {
 /* --- 按钮 --- */
 .btn {
     display: inline-block;
-    background: var(--accent);
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 62%, var(--accent3)));
     color: #fff;
     border: none;
-    border-radius: 6px;
-    padding: 0.7rem 1.4rem;
+    border-radius: 9px;
+    padding: 0.72rem 1.45rem;
     font-size: 0.95rem;
     font-weight: 600;
     font-family: inherit;
     cursor: pointer;
-    transition: background 0.2s, opacity 0.2s, transform 0.1s;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 22%, transparent);
+    transition: background 0.2s, opacity 0.2s, transform 0.1s, box-shadow 0.2s;
 }
 
 .btn:hover {
-    background: color-mix(in srgb, var(--accent) 85%, #000);
+    box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 34%, transparent);
+    filter: brightness(1.06);
 }
 
 .btn:active {
     transform: translateY(1px);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 .btn:disabled {
     opacity: 0.55;
     cursor: not-allowed;
     transform: none;
+    box-shadow: none;
 }
 
 .btn-secondary {
-    background: var(--bg2);
+    background: color-mix(in srgb, var(--bg2) 86%, transparent);
     color: var(--ink);
     border: 1px solid var(--rule);
+    box-shadow: none;
 }
 
 .btn-secondary:hover {
     background: var(--bg3);
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+    box-shadow: var(--shadow-sm);
+    filter: none;
 }
 
 .btn-success {

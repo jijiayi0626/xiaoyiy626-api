@@ -413,8 +413,32 @@ with open('wallpaper.jpg', 'wb') as f:
 
 <style scoped>
 .wallpaper-hero {
+  position: relative;
   text-align: center;
   padding: 2.5rem 1rem 2rem;
+  overflow: hidden;
+}
+
+.wallpaper-hero::before {
+  content: '';
+  position: absolute;
+  top: -240px;
+  left: 50%;
+  width: 600px;
+  height: 600px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 42% 40%, color-mix(in srgb, var(--accent3) 24%, transparent), transparent 58%),
+    radial-gradient(circle at 62% 62%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 60%);
+  filter: blur(20px);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.wallpaper-hero > * {
+  position: relative;
+  z-index: 1;
 }
 
 .wallpaper-hero h1 {
@@ -484,6 +508,7 @@ with open('wallpaper.jpg', 'wb') as f:
   height: 340px;
   background: var(--bg2);
   margin-bottom: 1.5rem;
+  box-shadow: var(--shadow-md);
 }
 
 .wallpaper-preview img {
