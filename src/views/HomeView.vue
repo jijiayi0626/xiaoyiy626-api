@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue';
 import { APP_VERSION, SITE_DOMAIN, GITHUB_URL } from '../lib/version';
 
 const featuredQuote = ref(null);
+const quoteCount = ref(0);
 
 async function loadFeaturedQuote() {
   try {
@@ -14,7 +15,20 @@ async function loadFeaturedQuote() {
   }
 }
 
-onMounted(loadFeaturedQuote);
+async function loadQuoteStats() {
+  try {
+    const res = await fetch('/api/hitokoto/stats');
+    const payload = await res.json().catch(() => ({}));
+    if (res.ok && payload.data?.customCount) quoteCount.value = payload.data.customCount;
+  } catch {
+    /* 忽略统计失败 */
+  }
+}
+
+onMounted(() => {
+  loadFeaturedQuote();
+  loadQuoteStats();
+});
 
 const modules = [
   {
@@ -128,6 +142,10 @@ const endpoints = [
         <div class="home-stat">
           <div class="stat-value">{{ modules.length }}</div>
           <div class="stat-label">功能模块</div>
+        </div>
+        <div class="home-stat">
+          <div class="stat-value">{{ quoteCount || '1000+' }}</div>
+          <div class="stat-label">精选句子</div>
         </div>
         <div class="home-stat">
           <div class="stat-value">30+</div>
