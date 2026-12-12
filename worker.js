@@ -24,6 +24,7 @@ import {
   adminQuoteCreate,
   adminQuoteDelete,
   adminQuoteList,
+  adminQuoteResequence,
   adminQuoteUpdate,
   handleHitokoto,
   handleHitokotoStats,
@@ -285,6 +286,11 @@ async function handleApi(request, env, ctx) {
     if (path === '/api/admin/hitokoto/bulk') {
       if (method !== 'POST') return methodNotAllowed();
       return adminQuoteBulk(request, env);
+    }
+
+    if (path === '/api/admin/hitokoto/resequence') {
+      if (method !== 'POST') return methodNotAllowed();
+      return adminQuoteResequence(request, env);
     }
 
     const quoteMatch = path.match(/^\/api\/admin\/hitokoto\/([^/]+)$/);

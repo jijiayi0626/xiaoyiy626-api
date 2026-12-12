@@ -154,6 +154,8 @@ export function normalizeQuote(input = {}) {
   const type = String(input.type || 'e').trim().slice(0, 2) || 'e';
   return {
     id: input.id || crypto.randomUUID(),
+    seq: Number(input.seq) || 0,
+    legacy_id: String(input.legacy_id || '').trim().slice(0, 64),
     text,
     from: String(input.from || '').trim().slice(0, 100),
     from_who: String(input.from_who || input.fromWho || '').trim().slice(0, 100),

@@ -108,6 +108,7 @@ watch(() => route.params.id, load);
             <div class="quote-flags">
               <span class="mode-badge">{{ quote.typeName || '精选' }}</span>
               <span v-if="quote.dynasty" class="quote-dynasty">{{ quote.dynasty }}</span>
+              <span class="quote-id">#{{ quote.seq }} · {{ quote.id }}</span>
             </div>
 
             <p class="detail-text">{{ quote.text }}</p>
@@ -154,6 +155,12 @@ watch(() => route.params.id, load);
           <section class="panel">
             <h2 class="panel-title">出处档案</h2>
             <div class="archive-list">
+              <div class="archive-item">
+                <span class="archive-label">句子 ID</span>
+                <span class="archive-value" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
+                  {{ quote.id }}<template v-if="quote.seq"> · #{{ quote.seq }}</template>
+                </span>
+              </div>
               <div class="archive-item">
                 <span class="archive-label">作者</span>
                 <span class="archive-value">{{ quote.from_who || '佚名' }}</span>
@@ -259,9 +266,20 @@ watch(() => route.params.id, load);
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  flex-wrap: wrap;
   margin-bottom: 1.2rem;
   position: relative;
   z-index: 1;
+}
+
+.quote-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  color: var(--muted);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 0.16rem 0.55rem;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
 }
 
 .quote-dynasty {

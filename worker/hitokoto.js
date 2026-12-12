@@ -21,9 +21,32 @@ export const HITOKOTO_TYPES = {
   l: '抖机灵',
 };
 
+function quoteIdFromSeq(seq) {
+  return `q${String(seq).padStart(4, '0')}`;
+}
+
+function nextQuoteSeq(list) {
+  return list.reduce((max, item) => Math.max(max, Number(item.seq) || 0), 0) + 1;
+}
+
+function textKey(text) {
+  return String(text || '').replace(/[^\u4e00-\u9fffA-Za-z0-9]/g, '');
+}
+
+function findQuote(quotes, id) {
+  const key = String(id || '').trim();
+  if (!key) return null;
+  return (
+    quotes.find((item) => item.id === key) ||
+    quotes.find((item) => item.legacy_id === key) ||
+    (/^\d+$/.test(key) ? quotes.find((item) => Number(item.seq) === Number(key)) : null) ||
+    null
+  );
+}
+
 function toPublicQuote(quote) {
   return {
-    id: 0,
+    id: Number(quote.seq) || 0,
     uuid: quote.id,
     hitokoto: quote.text,
     type: quote.type || 'e',
@@ -36,6 +59,7 @@ function toPublicQuote(quote) {
     created_at: String(Math.floor(new Date(quote.created_at).getTime() / 1000) || 0),
     length: quote.text.length,
     source: 'custom',
+    detail_url: `/quote/${quote.id}`,
   };
 }
 
@@ -159,6 +183,8 @@ export async function handleHitokotoStats(request, env) {
 function quoteSummary(quote) {
   return {
     id: quote.id,
+    seq: Number(quote.seq) || 0,
+    legacy_id: quote.legacy_id || '',
     text: quote.text,
     from: quote.from || '',
     from_who: quote.from_who || '',
@@ -204,11 +230,11 @@ export async function handleQuoteRandom(request, env) {
 
 export async function handleQuoteDetail(request, env, id) {
   const quotes = await getQuotes(env);
-  const quote = quotes.find((item) => item.id === id);
+  const quote = findQuote(quotes, id);
   if (!quote) return fail('句子不存在或已下架', 404);
 
   const related = (Array.isArray(quote.related) ? quote.related : [])
-    .map((rid) => quotes.find((item) => item.id === rid))
+    .map((rid) => findQuote(quotes, rid))
     .filter(Boolean)
     .slice(0, 6)
     .map(quoteSummary);
@@ -230,7 +256,11 @@ export async function adminQuoteList(request, env) {
       `${item.text} ${item.from} ${item.from_who}`.toLowerCase().includes(q)
     );
   }
-  list = [...list].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  list = [...list].sort((a, b) => {
+    const diff = (Number(b.seq) || 0) - (Number(a.seq) || 0);
+    if (diff) return diff;
+    return String(b.created_at).localeCompare(String(a.created_at));
+  });
   const total = list.length;
   const items = list.slice((page - 1) * size, page * size);
   return json({ code: 200, data: { items, total, page, size } });
@@ -239,13 +269,20 @@ export async function adminQuoteList(request, env) {
 export async function adminQuoteCreate(request, env) {
   const body = await readJson(request);
   if (!body) return fail('请求体必须是 JSON', 400);
+  const list = await getQuotes(env);
   let quote;
   try {
     quote = normalizeQuote(body);
   } catch (err) {
     return fail(err.message, 400);
   }
-  const list = await getQuotes(env);
+  if (list.some((item) => textKey(item.text) === textKey(quote.text))) {
+    return fail('句子已存在', 409);
+  }
+  const seq = nextQuoteSeq(list);
+  quote.id = quoteIdFromSeq(seq);
+  quote.seq = seq;
+  if (!quote.legacy_id && body.id) quote.legacy_id = String(body.id).trim().slice(0, 64);
   list.unshift(quote);
   await saveQuotes(env, list);
   return json({ code: 200, data: quote });
@@ -255,10 +292,17 @@ export async function adminQuoteUpdate(request, env, id) {
   const body = await readJson(request);
   if (!body) return fail('请求体必须是 JSON', 400);
   const list = await getQuotes(env);
-  const index = list.findIndex((item) => item.id === id);
+  const index = list.findIndex((item) => item.id === id || item.legacy_id === id);
   if (index < 0) return fail('一言不存在', 404);
+  const current = list[index];
   try {
-    list[index] = normalizeQuote({ ...list[index], ...body, id });
+    list[index] = normalizeQuote({
+      ...current,
+      ...body,
+      id: current.id,
+      seq: current.seq,
+      legacy_id: current.legacy_id,
+    });
   } catch (err) {
     return fail(err.message, 400);
   }
@@ -268,7 +312,7 @@ export async function adminQuoteUpdate(request, env, id) {
 
 export async function adminQuoteDelete(request, env, id) {
   const list = await getQuotes(env);
-  const next = list.filter((item) => item.id !== id);
+  const next = list.filter((item) => item.id !== id && item.legacy_id !== id);
   if (next.length === list.length) return fail('一言不存在', 404);
   await saveQuotes(env, next);
   return json({ code: 200, data: { deleted: 1 } });
@@ -300,17 +344,22 @@ export async function adminQuoteBulk(request, env) {
   if (rawItems.length > 5000) return fail('单次最多导入 5000 条', 400);
 
   const list = await getQuotes(env);
-  const existingIds = new Set(list.map((item) => item.id).filter(Boolean));
+  const existingTexts = new Set(list.map((item) => textKey(item.text)));
+  let seq = nextQuoteSeq(list);
   let added = 0;
   let skipped = 0;
   for (const item of rawItems) {
     try {
       const quote = normalizeQuote(item);
-      if (existingIds.has(quote.id)) {
+      const key = textKey(quote.text);
+      if (existingTexts.has(key)) {
         skipped += 1;
         continue;
       }
-      existingIds.add(quote.id);
+      quote.id = quoteIdFromSeq(seq);
+      quote.seq = seq;
+      seq += 1;
+      existingTexts.add(key);
       list.unshift(quote);
       added += 1;
     } catch {
@@ -319,4 +368,46 @@ export async function adminQuoteBulk(request, env) {
   }
   await saveQuotes(env, list);
   return json({ code: 200, data: { added, skipped, total: list.length } });
+}
+
+export async function adminQuoteResequence(request, env) {
+  const list = await getQuotes(env);
+  if (!list.length) {
+    return json({ code: 200, data: { total: 0, changed: 0, skipped: true } });
+  }
+  if (list.every((item) => Number(item.seq) > 0 && /^q\d+$/.test(String(item.id)))) {
+    return json({ code: 200, data: { total: list.length, changed: 0, skipped: true } });
+  }
+
+  const ordered = [...list].reverse();
+  const mapping = new Map();
+  ordered.forEach((item, index) => {
+    mapping.set(item.id, quoteIdFromSeq(index + 1));
+  });
+
+  const next = ordered.map((item, index) => {
+    const seq = index + 1;
+    const id = quoteIdFromSeq(seq);
+    const oldId = String(item.id || '');
+    return {
+      ...item,
+      id,
+      seq,
+      legacy_id: item.legacy_id || (oldId && oldId !== id ? oldId : ''),
+      related: (Array.isArray(item.related) ? item.related : [])
+        .map((rid) => mapping.get(rid) || rid)
+        .filter((rid) => rid && rid !== id),
+    };
+  }).reverse();
+
+  await saveQuotes(env, next);
+  return json({
+    code: 200,
+    data: {
+      total: next.length,
+      changed: next.length,
+      first: next[next.length - 1].id,
+      last: next[0].id,
+    },
+  });
 }

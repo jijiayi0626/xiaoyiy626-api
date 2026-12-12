@@ -1006,7 +1006,7 @@ onMounted(async () => {
             <thead><tr><th>ID</th><th>内容</th><th>出处</th><th>分类</th><th>操作</th></tr></thead>
             <tbody>
               <tr v-for="item in quotes.items" :key="item.id">
-                <td class="mono" style="font-size: 0.66rem; color: var(--muted);" :title="item.id">{{ item.id.slice(0, 8) }}</td>
+                <td class="mono" style="font-size: 0.66rem; color: var(--muted);" :title="item.id">{{ item.id }}</td>
                 <td class="quote-cell">{{ item.text }}</td>
                 <td style="font-size: 0.78rem; color: var(--muted);">
                   {{ item.from || '-' }}<br>{{ item.from_who || '' }}

@@ -1,24 +1,51 @@
 <script setup>
-import { onMounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useTheme } from './composables/useTheme';
 import { APP_VERSION, GITHUB_URL } from './lib/version';
 
 const { theme, toggleTheme } = useTheme();
+const route = useRoute();
 
-const nav = [
-  { to: '/', label: '首页' },
-  { to: '/hitokoto', label: '随机一言' },
-  { to: '/wallpaper', label: '壁纸 API' },
-  { to: '/pricing', label: '价格' },
-  { to: '/console', label: '控制台' },
-  { to: '/ai', label: 'AI 转发' },
-  { to: '/cloudmail', label: '邮件 API' },
-  { to: '/timeline', label: '图片 API' },
-  { to: '/link-check', label: '链接检测' },
-  { to: '/admin', label: '后台' },
+const navGroups = [
+  {
+    key: 'daily',
+    label: '每日内容',
+    items: [
+      { to: '/hitokoto', label: '每日一句', desc: '随机一言 · 1280 条句子' },
+      { to: '/wallpaper', label: '每日一图', desc: '壁纸轮换 · API Key' },
+    ],
+  },
+  {
+    key: 'tools',
+    label: '实用工具',
+    items: [
+      { to: '/ai', label: 'AI 转发', desc: 'OpenAI 兼容 · SSE' },
+      { to: '/cloudmail', label: '邮件 API', desc: 'CloudMail 查询' },
+      { to: '/timeline', label: '图片 API', desc: '每日图源' },
+      { to: '/link-check', label: '链接检测', desc: '隐私与追踪参数' },
+    ],
+  },
+  {
+    key: 'account',
+    label: '用户',
+    items: [
+      { to: '/console', label: '开发者控制台', desc: 'API Key · 用量 · 兑换' },
+      { to: '/admin', label: '后台管理', desc: '句子 / 壁纸 / 用户' },
+    ],
+  },
 ];
 
+const openGroup = ref('');
 const footerQuote = ref(null);
+
+function toggleGroup(key) {
+  openGroup.value = openGroup.value === key ? '' : key;
+}
+
+function closeGroups() {
+  openGroup.value = '';
+}
 
 async function loadFooterQuote() {
   try {
@@ -31,7 +58,18 @@ async function loadFooterQuote() {
   }
 }
 
-onMounted(loadFooterQuote);
+onMounted(() => {
+  loadFooterQuote();
+  document.addEventListener('click', handleDocumentClick);
+});
+onUnmounted(() => {
+  document.removeEventListener('click', handleDocumentClick);
+});
+watch(() => route.path, closeGroups);
+
+function handleDocumentClick(event) {
+  if (!event.target.closest('.nav-group')) closeGroups();
+}
 </script>
 
 <template>
@@ -43,7 +81,39 @@ onMounted(loadFooterQuote);
       </router-link>
 
       <nav class="site-nav">
-        <router-link v-for="item in nav" :key="item.to" :to="item.to">{{ item.label }}</router-link>
+        <router-link to="/" class="nav-top-link">首页</router-link>
+
+        <div
+          v-for="group in navGroups"
+          :key="group.key"
+          class="nav-group"
+          :class="{ open: openGroup === group.key }"
+        >
+          <button
+            type="button"
+            class="nav-group-toggle"
+            :aria-expanded="openGroup === group.key"
+            @click="toggleGroup(group.key)"
+          >
+            {{ group.label }}
+            <span class="nav-caret">▾</span>
+          </button>
+
+          <div v-show="openGroup === group.key" class="nav-dropdown">
+            <router-link
+              v-for="item in group.items"
+              :key="item.to"
+              :to="item.to"
+              class="nav-dropdown-item"
+              @click="closeGroups"
+            >
+              <span class="nav-item-label">{{ item.label }}</span>
+              <span class="nav-item-desc">{{ item.desc }}</span>
+            </router-link>
+          </div>
+        </div>
+
+        <router-link to="/pricing" class="nav-top-link">价格</router-link>
       </nav>
 
       <button class="theme-toggle" type="button" :title="`当前：${theme === 'dark' ? '深色' : '浅色'}主题`" @click="toggleTheme">
@@ -86,6 +156,119 @@ onMounted(loadFooterQuote);
 </template>
 
 <style scoped>
+.nav-group {
+  position: relative;
+}
+
+.nav-group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0.45rem 0.72rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s, border-color 0.2s;
+}
+
+.nav-group-toggle:hover,
+.nav-group.open .nav-group-toggle {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--bg2) 80%, transparent);
+  border-color: var(--rule);
+}
+
+.nav-group.open .nav-group-toggle {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.nav-caret {
+  font-size: 0.66rem;
+  opacity: 0.7;
+  transition: transform 0.2s;
+}
+
+.nav-group.open .nav-caret {
+  transform: rotate(180deg);
+}
+
+.nav-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 70;
+  min-width: 235px;
+  padding: 0.4rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  background: color-mix(in srgb, var(--bg2) 96%, transparent);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(18px);
+}
+
+.nav-dropdown-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  text-decoration: none;
+  white-space: normal;
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.nav-dropdown-item:hover {
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  border-color: var(--rule);
+}
+
+.nav-item-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.nav-item-desc {
+  font-size: 0.68rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.nav-dropdown-item.router-link-active .nav-item-label {
+  color: var(--accent);
+}
+
+@media (max-width: 820px) {
+  .site-nav {
+    overflow: visible;
+    flex-wrap: wrap;
+  }
+
+  .nav-group {
+    position: static;
+  }
+
+  .nav-dropdown {
+    position: static;
+    width: 100%;
+    margin-top: 0.2rem;
+    box-shadow: none;
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+  }
+}
+
 .page-enter-active,
 .page-leave-active {
   transition: opacity 0.22s ease, transform 0.22s ease;
