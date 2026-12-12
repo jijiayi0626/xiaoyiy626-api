@@ -383,6 +383,26 @@ export async function handleAccountRedeem(request, env) {
 /* ---------------- API Key 校验与限流 ---------------- */
 
 export async function requireApiKey(request, env) {
+  const bypassToken = String(env.UPSTREAM_BYPASS_TOKEN || '').trim();
+  const presentedToken = String(request.headers.get('X-Upstream-Token') || '').trim();
+  if (bypassToken && presentedToken === bypassToken) {
+    const plan = planDetails({ plan: 'pro', planExpiresAt: null });
+    return {
+      record: { id: 'upstream-node', name: '上游节点', prefix: 'upstream' },
+      user: { id: 'upstream-node', username: 'upstream-node', plan: 'pro', planExpiresAt: null },
+      plan,
+      quota: { dayCount: 0, minuteCount: 0, allowed: true },
+      headers: {
+        'X-RateLimit-Limit-Day': String(plan.dayLimit),
+        'X-RateLimit-Limit-Minute': String(plan.minuteLimit),
+        'X-RateLimit-Remaining-Day': String(plan.dayLimit),
+        'X-Plan': plan.id,
+        'X-Upstream-Auth': '1',
+      },
+      upstream: true,
+    };
+  }
+
   const url = new URL(request.url);
   const raw = String(
     request.headers.get('X-Api-Key') || bearerToken(request) || url.searchParams.get('key') || ''

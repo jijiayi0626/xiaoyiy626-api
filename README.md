@@ -424,7 +424,7 @@ wrangler kv namespace create inumc-api-config
 | 上游地址 | 第二套 Worker 的地址，例如 `https://api2.example.com` |
 | 上游 API Key | 第二套部署创建的 API Key，用于壁纸接口鉴权 |
 | 上游 Token | 可选，作为 `X-Upstream-Token` 发送 |
-| 代理模式 | `fallback`：本地为空/找不到时用上游；`always`：数据请求全部走上游 |
+| 代理模式 | `fallback`：本地为空/找不到时用上游；`always`：先请求上游，失败后回退本地 |
 
 也可以用环境变量配置，适合不想把地址写进 KV 的场景：
 
@@ -441,6 +441,28 @@ UPSTREAM_MODE = "fallback"
 ```
 
 代理范围：`/api/quote/*`、`/api/hitokoto`、`/api/images/*`、`/api/v1/wallpaper/*`。壁纸请求会先在主站完成 Key 校验和额度扣减，再转发到第二套；上游超时、报错或返回非 2xx 时自动回退本地数据。
+
+### 第二套（edge）部署
+
+仓库附带 [`wrangler.edge.toml`](wrangler.edge.toml)，用于把同一套代码部署到第二个 Cloudflare 账号：
+
+```bash
+CLOUDFLARE_API_TOKEN="第二账号的 Token" \
+CLOUDFLARE_ACCOUNT_ID="第二账号 ID" \
+npx wrangler deploy -c wrangler.edge.toml
+```
+
+第二套需要单独创建 KV 命名空间，并把 `id` 写入 `wrangler.edge.toml`。部署后设置：
+
+```bash
+printf '%s' "$ADMIN_PASSWORD" | CLOUDFLARE_API_TOKEN="..." CLOUDFLARE_ACCOUNT_ID="..." npx wrangler secret put ADMIN_PASSWORD -c wrangler.edge.toml
+printf '%s' "$ADMIN_SECRET" | CLOUDFLARE_API_TOKEN="..." CLOUDFLARE_ACCOUNT_ID="..." npx wrangler secret put ADMIN_SECRET -c wrangler.edge.toml
+printf '%s' "$UPSTREAM_BYPASS_TOKEN" | CLOUDFLARE_API_TOKEN="..." CLOUDFLARE_ACCOUNT_ID="..." npx wrangler secret put UPSTREAM_BYPASS_TOKEN -c wrangler.edge.toml
+```
+
+当前主站已经指向 edge 节点，代理模式为「上游优先」：先请求 edge，失败后回退主站本地数据。edge 节点使用 `UPSTREAM_BYPASS_TOKEN` 接受主站的服务端转发，不再重复消耗用户 API Key 额度。
+
+> edge 的 `workers.dev` 域名在中国大陆可能无法直接访问，但主站 Worker 到 edge 的服务端请求正常；日常管理仍通过主站后台完成。
 
 ---
 

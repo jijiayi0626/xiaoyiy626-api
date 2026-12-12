@@ -1578,7 +1578,7 @@ onMounted(async () => {
             <label class="form-label">代理模式</label>
             <select v-model="upstream.mode" class="form-input">
               <option value="fallback">本地优先：本地为空或找不到时用上游</option>
-              <option value="always">始终上游：数据请求全部走第二套</option>
+              <option value="always">上游优先：先请求上游，失败后回退本地</option>
             </select>
           </div>
 
@@ -1591,7 +1591,7 @@ onMounted(async () => {
             <li>在第二套部署创建 API Key，套餐建议选高额度。</li>
             <li>把第二套地址填到左侧，例如 <code>https://api2.example.com</code>。</li>
             <li>填入第二套的 API Key；如有服务端 Token 也一并填入。</li>
-            <li>选择「本地优先」或「始终上游」，保存后最多 30 秒生效。</li>
+            <li>选择「本地优先」或「上游优先」，保存后最多 30 秒生效。</li>
           </ol>
           <p class="muted" style="font-size: 0.76rem; line-height: 1.75; margin-top: 1rem;">
             壁纸请求会先在主站校验用户 Key 和额度，再转发给第二套；句子和图片接口按模式转发。
