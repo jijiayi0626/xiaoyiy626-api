@@ -58,6 +58,7 @@ const settings = ref({
 });
 
 const nodeInfo = ref({ role: 'master', name: '主站', master: '', version: '' });
+const nodeInfoReady = ref(false);
 const upstream = ref({
   enabled: false,
   mode: 'fallback',
@@ -119,6 +120,10 @@ const imagePageCount = computed(() => Math.max(1, Math.ceil(images.total / image
 const userPageCount = computed(() => Math.max(1, Math.ceil(users.total / users.size)));
 const keyPageCount = computed(() => Math.max(1, Math.ceil(keys.total / keys.size)));
 const codePageCount = computed(() => Math.max(1, Math.ceil(codes.total / codes.size)));
+const onlineNodes = computed(() => nodeStats.value.filter((item) => item.stats?.online).length);
+const totalNodeRequests = computed(() =>
+  nodeStats.value.reduce((sum, item) => sum + (Number(item.stats?.usage?.dayCount) || 0), 0)
+);
 
 function flash(text, type = 'success') {
   notice.value = { text, type };
@@ -198,6 +203,7 @@ async function loadNodeInfo() {
   } catch {
     nodeInfo.value = { role: 'master', name: '主站', master: '', version: '' };
   }
+  nodeInfoReady.value = true;
   if (nodeInfo.value.role !== 'master' && activeTab.value === 'upstream') {
     activeTab.value = 'overview';
   }
@@ -268,13 +274,24 @@ function addUpstreamNode() {
 }
 
 function removeUpstreamNode(index) {
-  if (!window.confirm('确定删除这个上游节点？')) return;
+  const node = upstream.value.nodes[index];
+  if (!node) return;
   upstream.value.nodes.splice(index, 1);
+  if (!upstream.value.nodes.length) upstream.value.enabled = false;
+  if (!node.id) return;
+  persistUpstream()
+    .then(() => {
+      flash(`已删除节点「${node.name || '未命名'}」`);
+    })
+    .catch((err) => {
+      upstream.value.nodes.splice(index, 0, node);
+      setError(err);
+    });
 }
 
-async function saveUpstream() {
+async function persistUpstream() {
   const payload = {
-    enabled: Boolean(upstream.value.enabled),
+    enabled: upstream.value.nodes.length ? Boolean(upstream.value.enabled) : false,
     mode: upstream.value.mode,
     nodes: upstream.value.nodes.map((node) => ({
       id: node.id || undefined,
@@ -297,7 +314,18 @@ async function saveUpstream() {
   settings.value = data;
   applyUpstream(data.upstream);
   await loadNodeStats();
-  flash('上游节点已保存');
+}
+
+async function saveUpstream() {
+  busy.value = true;
+  try {
+    await persistUpstream();
+    flash('上游节点已保存');
+  } catch (err) {
+    setError(err);
+  } finally {
+    busy.value = false;
+  }
 }
 
 async function saveSettings(patch) {
@@ -950,6 +978,7 @@ onMounted(async () => {
   if (!token.value) return;
   busy.value = true;
   try {
+    await loadNodeInfo();
     await loadSettings();
     await loadOverview();
   } catch (err) {
@@ -993,8 +1022,11 @@ onMounted(async () => {
     <template v-else>
       <div class="admin-topbar">
         <div class="tab-buttons" style="margin-bottom: 0;">
-          <span class="node-role-badge" :class="nodeInfo.role === 'master' ? 'master' : 'edge'">
-            {{ nodeInfo.role === 'master' ? '主控端' : '被控端' }}
+          <span
+            class="node-role-badge"
+            :class="!nodeInfoReady ? 'pending' : nodeInfo.role === 'master' ? 'master' : 'edge'"
+          >
+            {{ !nodeInfoReady ? '识别中' : nodeInfo.role === 'master' ? '主控端' : '被控端' }}
           </span>
           <button class="tab-btn" :class="{ active: activeTab === 'overview' }" @click="switchTab('overview')">概览</button>
           <button class="tab-btn" :class="{ active: activeTab === 'quotes' }" @click="switchTab('quotes')">一言库</button>
@@ -1004,7 +1036,7 @@ onMounted(async () => {
           <button class="tab-btn" :class="{ active: activeTab === 'codes' }" @click="switchTab('codes')">兑换码</button>
           <button class="tab-btn" :class="{ active: activeTab === 'ai' }" @click="switchTab('ai')">AI 通道</button>
           <button
-            v-if="nodeInfo.role === 'master'"
+            v-if="nodeInfoReady && nodeInfo.role === 'master'"
             class="tab-btn"
             :class="{ active: activeTab === 'upstream' }"
             @click="switchTab('upstream')"
@@ -1033,7 +1065,11 @@ onMounted(async () => {
           <span v-if="busy" class="loading"></span> 加载中…
         </div>
         <template v-else>
-          <div class="node-role-panel" :class="nodeInfo.role === 'master' ? 'master' : 'edge'">
+          <div
+            v-if="nodeInfoReady"
+            class="node-role-panel"
+            :class="nodeInfo.role === 'master' ? 'master' : 'edge'"
+          >
             <div>
               <div class="node-role-title">
                 {{ nodeInfo.role === 'master' ? '主控端' : '被控端' }}
@@ -1727,6 +1763,25 @@ onMounted(async () => {
             被控端的今日请求、KV 读取和 Durable Object 消耗会在这里汇总显示。
           </p>
 
+          <div v-if="nodeStats.length" class="node-summary">
+            <div class="node-summary-item">
+              <span>节点总数</span>
+              <strong>{{ nodeStats.length }}</strong>
+            </div>
+            <div class="node-summary-item good">
+              <span>在线</span>
+              <strong>{{ onlineNodes }}</strong>
+            </div>
+            <div class="node-summary-item" :class="{ danger: onlineNodes < nodeStats.length }">
+              <span>离线</span>
+              <strong>{{ nodeStats.length - onlineNodes }}</strong>
+            </div>
+            <div class="node-summary-item accent">
+              <span>今日请求合计</span>
+              <strong>{{ formatNumber(totalNodeRequests) }}</strong>
+            </div>
+          </div>
+
           <div v-if="nodeStatsLoading && !nodeStats.length" class="empty-state">
             <span class="loading"></span> 正在读取节点状态…
           </div>
@@ -1744,7 +1799,10 @@ onMounted(async () => {
                   <strong>{{ item.name }}</strong>
                   <span class="node-stat-url">{{ item.baseUrl }}</span>
                 </div>
-                <span class="node-state">{{ item.stats.online ? '在线' : '离线' }}</span>
+                <span class="node-state" :class="item.stats.online ? 'online' : 'offline'">
+                  <span class="status-dot" :class="item.stats.online ? 'ok' : 'bad'"></span>
+                  {{ item.stats.online ? '在线' : '离线' }}
+                </span>
               </div>
 
               <div v-if="item.stats.online" class="node-metrics">
@@ -2170,6 +2228,12 @@ onMounted(async () => {
   border-color: color-mix(in srgb, var(--accent3) 32%, transparent);
 }
 
+.node-role-badge.pending {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+  border-color: var(--rule);
+}
+
 .node-role-panel {
   display: flex;
   align-items: center;
@@ -2334,12 +2398,79 @@ onMounted(async () => {
 }
 
 .node-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
   flex: none;
-  padding: 0.12rem 0.52rem;
+  padding: 0.14rem 0.58rem;
   border: 1px solid var(--rule);
   border-radius: 999px;
   font-size: 0.68rem;
+  font-weight: 600;
   color: var(--muted);
+}
+
+.node-state .status-dot {
+  margin: 0 0.2rem 0 0;
+}
+
+.node-state.online {
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 40%, transparent);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.node-state.offline {
+  color: var(--error);
+  border-color: color-mix(in srgb, var(--error) 40%, transparent);
+  background: color-mix(in srgb, var(--error) 12%, transparent);
+}
+
+.node-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+  padding: 0.7rem;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+@media (max-width: 560px) {
+  .node-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.node-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 8px;
+  background: var(--bg2);
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.node-summary-item strong {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.05rem;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.node-summary-item.good strong {
+  color: var(--success);
+}
+
+.node-summary-item.danger strong {
+  color: var(--error);
+}
+
+.node-summary-item.accent strong {
+  color: var(--accent);
 }
 
 .node-metrics {
