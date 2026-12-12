@@ -269,7 +269,7 @@ export async function adminQuoteList(request, env) {
 export async function adminQuoteCreate(request, env) {
   const body = await readJson(request);
   if (!body) return fail('请求体必须是 JSON', 400);
-  const list = await getQuotes(env);
+  const list = [...(await getQuotes(env))];
   let quote;
   try {
     quote = normalizeQuote(body);
@@ -291,7 +291,7 @@ export async function adminQuoteCreate(request, env) {
 export async function adminQuoteUpdate(request, env, id) {
   const body = await readJson(request);
   if (!body) return fail('请求体必须是 JSON', 400);
-  const list = await getQuotes(env);
+  const list = [...(await getQuotes(env))];
   const index = list.findIndex((item) => item.id === id || item.legacy_id === id);
   if (index < 0) return fail('一言不存在', 404);
   const current = list[index];
@@ -343,7 +343,7 @@ export async function adminQuoteBulk(request, env) {
   if (!rawItems.length) return fail('没有可导入的内容', 400);
   if (rawItems.length > 5000) return fail('单次最多导入 5000 条', 400);
 
-  const list = await getQuotes(env);
+  const list = [...(await getQuotes(env))];
   const existingTexts = new Set(list.map((item) => textKey(item.text)));
   let seq = nextQuoteSeq(list);
   let added = 0;

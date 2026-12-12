@@ -150,7 +150,7 @@ export async function adminImageCreate(request, env) {
   } catch (err) {
     return fail(err.message, 400);
   }
-  const list = await getImages(env);
+  const list = [...(await getImages(env))];
   list.unshift(image);
   await saveImages(env, list);
   return json({ code: 200, data: image });
@@ -159,7 +159,7 @@ export async function adminImageCreate(request, env) {
 export async function adminImageUpdate(request, env, id) {
   const body = await readJson(request);
   if (!body) return fail('请求体必须是 JSON', 400);
-  const list = await getImages(env);
+  const list = [...(await getImages(env))];
   const index = list.findIndex((item) => item.id === id);
   if (index < 0) return fail('图片不存在', 404);
   try {
@@ -197,7 +197,7 @@ export async function adminImageBulk(request, env) {
   if (!rawItems.length) return fail('没有可导入的内容', 400);
   if (rawItems.length > 500) return fail('单次最多导入 500 张', 400);
 
-  const list = await getImages(env);
+  const list = [...(await getImages(env))];
   let added = 0;
   let skipped = 0;
   for (const item of rawItems) {

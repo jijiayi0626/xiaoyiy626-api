@@ -16,6 +16,40 @@ const notice = ref(null);
 let noticeTimer = null;
 
 const overview = ref(null);
+
+const usageRows = computed(() => {
+  const usage = overview.value?.usage;
+  if (!usage?.estimate) return [];
+  const rows = [
+    { label: 'Worker 请求', value: usage.estimate.workerRequests, limit: usage.free.workerRequests, note: '每次 /api 请求约 1 次' },
+    { label: 'KV 读取（估算）', value: usage.estimate.kvReads, limit: usage.free.kvReads, note: 'Key、用户、句子库、壁纸库' },
+    { label: 'Durable Object（估算）', value: usage.estimate.doRequests, limit: usage.free.doRequests, note: '限流计数与全局统计' },
+  ];
+  return rows.map((row) => ({
+    ...row,
+    percent: Math.min(100, Math.round((Number(row.value) / row.limit) * 1000) / 10),
+  }));
+});
+
+const ENDPOINT_NAMES = {
+  wallpaper: '壁纸',
+  quote: '句子',
+  hitokoto: '一言',
+  ai: 'AI',
+  images: '图片',
+  account: '账号',
+  admin: '后台',
+  other: '其他',
+};
+
+function endpointLabel(name) {
+  return ENDPOINT_NAMES[name] || name;
+}
+
+function formatNumber(value) {
+  return Number(value || 0).toLocaleString('zh-CN');
+}
+
 const settings = ref({
   hitokotoMode: 'mix',
   customGalleryEnabled: true,
@@ -882,6 +916,41 @@ onMounted(async () => {
             <div class="stat-card"><div class="stat-value" style="font-size: 1.05rem;">{{ overview.version }}</div><div class="stat-label">当前版本</div></div>
           </div>
 
+          <div class="panel usage-panel" style="margin-top: 1.25rem;">
+            <div class="home-section-title" style="margin-bottom: 0.35rem;">
+              <h2>今日消耗估算</h2>
+              <span style="font-size: 0.74rem; color: var(--muted);">
+                {{ overview.usage.day }} · 今日 {{ formatNumber(overview.usage.requests) }} 次请求
+              </span>
+            </div>
+            <p style="color: var(--muted); font-size: 0.76rem; margin-bottom: 1rem;">
+              按当前请求结构估算的 Cloudflare 免费额度占用，实际以 Cloudflare 控制台账单为准。
+            </p>
+
+            <div class="usage-grid">
+              <div v-for="row in usageRows" :key="row.label" class="usage-item">
+                <div class="usage-head">
+                  <span>{{ row.label }}</span>
+                  <strong>{{ formatNumber(row.value) }} / {{ formatNumber(row.limit) }}</strong>
+                </div>
+                <div class="usage-bar">
+                  <span :style="{ width: `${row.percent}%` }"></span>
+                </div>
+                <div class="usage-foot">
+                  <span>{{ row.note }}</span>
+                  <span>{{ row.percent }}%</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="usage-tags">
+              <span v-for="(count, name) in overview.usage.endpoints" :key="name" class="usage-tag">
+                {{ endpointLabel(name) }} {{ formatNumber(count) }}
+              </span>
+              <span v-if="!Object.keys(overview.usage.endpoints || {}).length" class="usage-tag">今天还没有 API 请求</span>
+            </div>
+          </div>
+
           <div class="panel" style="margin-top: 1.25rem;">
             <h2 class="panel-title">AI 通道状态</h2>
             <div v-if="!overview.ai.endpoints.length" class="empty-state">
@@ -1654,5 +1723,75 @@ onMounted(async () => {
 .status-text {
   font-size: 0.72rem;
   color: var(--muted);
+}
+
+.usage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.9rem;
+}
+
+.usage-item {
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 0.85rem 0.95rem;
+}
+
+.usage-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.usage-head strong {
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+
+.usage-bar {
+  height: 7px;
+  margin: 0.6rem 0 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  overflow: hidden;
+}
+
+.usage-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--accent3));
+  transition: width 0.35s ease;
+}
+
+.usage-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.usage-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.9rem;
+}
+
+.usage-tag {
+  font-size: 0.7rem;
+  color: var(--muted);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 0.18rem 0.55rem;
+  background: color-mix(in srgb, var(--bg2) 70%, transparent);
 }
 </style>

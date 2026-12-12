@@ -161,7 +161,7 @@ export async function handleAuthRegister(request, env) {
     return fail('密码长度需为 8-64 位', 400);
   }
 
-  const users = await getUsers(env);
+  const users = [...(await getUsers(env))];
   const lower = username.toLowerCase();
   if (users.some((item) => String(item.username).toLowerCase() === lower)) {
     return fail('用户名已被占用', 409);
@@ -200,20 +200,22 @@ export async function handleAuthLogin(request, env) {
   const password = String(body.password || '');
   if (!account || !password) return fail('请输入账号与密码', 400);
 
-  const users = await getUsers(env);
+  const users = [...(await getUsers(env))];
   const lower = account.toLowerCase();
-  const user = users.find(
+  const index = users.findIndex(
     (item) =>
       String(item.username).toLowerCase() === lower ||
       (item.email && String(item.email).toLowerCase() === lower)
   );
-  if (!user) return fail('账号或密码错误', 401);
-  if ((user.status || 'active') !== 'active') return fail('账号已被停用', 403);
+  if (index < 0) return fail('账号或密码错误', 401);
+  const found = users[index];
+  if ((found.status || 'active') !== 'active') return fail('账号已被停用', 403);
 
-  const ok = await verifyPassword(password, user.password);
+  const ok = await verifyPassword(password, found.password);
   if (!ok) return fail('账号或密码错误', 401);
 
-  user.lastLoginAt = new Date().toISOString();
+  const user = { ...found, lastLoginAt: new Date().toISOString() };
+  users[index] = user;
   await saveUsers(env, users);
 
   const token = await signUserToken(env, user);
@@ -285,7 +287,7 @@ export async function handleAccountKeyCreate(request, env) {
   if (auth.error) return auth.error;
 
   const plan = planDetails(auth.user);
-  const keys = await getApiKeys(env);
+  const keys = [...(await getApiKeys(env))];
   const active = activeKeysOf(keys, auth.user.id);
   if (active.length >= plan.keyLimit) {
     return fail(`当前套餐最多创建 ${plan.keyLimit} 个 API Key，请先撤销旧 Key 或升级套餐`, 400);
@@ -314,13 +316,13 @@ export async function handleAccountKeyRevoke(request, env, id) {
   const auth = await requireUser(request, env);
   if (auth.error) return auth.error;
 
-  const keys = await getApiKeys(env);
-  const record = keys.find((item) => item.id === id && item.userId === auth.user.id);
-  if (!record) return fail('API Key 不存在', 404);
-  if (record.revoked) return json({ code: 200, data: publicApiKey(record) });
+  const keys = [...(await getApiKeys(env))];
+  const index = keys.findIndex((item) => item.id === id && item.userId === auth.user.id);
+  if (index < 0) return fail('API Key 不存在', 404);
+  if (keys[index].revoked) return json({ code: 200, data: publicApiKey(keys[index]) });
 
-  record.revoked = true;
-  record.revokedAt = new Date().toISOString();
+  const record = { ...keys[index], revoked: true, revokedAt: new Date().toISOString() };
+  keys[index] = record;
   await saveApiKeys(env, keys);
   return json({ code: 200, data: publicApiKey(record) });
 }
@@ -341,31 +343,37 @@ export async function handleAccountRedeem(request, env) {
   const code = String(body?.code || '').trim().toUpperCase();
   if (!code) return fail('请输入兑换码', 400);
 
-  const codes = await getRedeemCodes(env);
-  const record = codes.find((item) => String(item.code).toUpperCase() === code);
-  if (!record) return fail('兑换码不存在', 404);
-  if (record.used) return fail('兑换码已被使用', 400);
+  const codes = [...(await getRedeemCodes(env))];
+  const codeIndex = codes.findIndex((item) => String(item.code).toUpperCase() === code);
+  if (codeIndex < 0) return fail('兑换码不存在', 404);
+  if (codes[codeIndex].used) return fail('兑换码已被使用', 400);
 
-  const plan = planOf(record.plan);
+  const plan = planOf(codes[codeIndex].plan);
   const now = Date.now();
   const currentExpiry = auth.user.planExpiresAt ? new Date(auth.user.planExpiresAt).getTime() : 0;
   const base = auth.user.plan === plan.id && currentExpiry > now ? currentExpiry : now;
-  const expiresAt = new Date(base + Math.max(1, Number(record.days) || 30) * 86400000).toISOString();
+  const expiresAt = new Date(base + Math.max(1, Number(codes[codeIndex].days) || 30) * 86400000).toISOString();
 
-  record.used = true;
-  record.usedBy = auth.user.id;
-  record.usedByUsername = auth.user.username;
-  record.usedAt = new Date().toISOString();
+  const record = {
+    ...codes[codeIndex],
+    used: true,
+    usedBy: auth.user.id,
+    usedByUsername: auth.user.username,
+    usedAt: new Date().toISOString(),
+  };
+  codes[codeIndex] = record;
   await saveRedeemCodes(env, codes);
 
-  auth.user.plan = plan.id;
-  auth.user.planExpiresAt = expiresAt;
-  await saveUsers(env, auth.users);
+  const users = [...auth.users];
+  const userIndex = users.findIndex((item) => item.id === auth.user.id);
+  const updated = { ...auth.user, plan: plan.id, planExpiresAt: expiresAt };
+  if (userIndex >= 0) users[userIndex] = updated;
+  await saveUsers(env, users);
 
   return json({
     code: 200,
     data: {
-      plan: planDetails(auth.user),
+      plan: planDetails(updated),
       code: record.code,
       days: record.days,
     },
@@ -456,11 +464,11 @@ export async function adminUserUpdate(request, env, id) {
   const body = await readJson(request);
   if (!body) return fail('请求体必须是 JSON', 400);
 
-  const users = await getUsers(env);
+  const users = [...(await getUsers(env))];
   const index = users.findIndex((item) => item.id === id);
   if (index < 0) return fail('用户不存在', 404);
 
-  const user = users[index];
+  const user = { ...users[index] };
   if (body.plan !== undefined) {
     if (!PLANS[body.plan]) return fail('套餐不存在', 400);
     user.plan = body.plan;
@@ -521,11 +529,11 @@ export async function adminKeyList(request, env) {
 }
 
 export async function adminKeyRevoke(request, env, id) {
-  const keys = await getApiKeys(env);
-  const record = keys.find((item) => item.id === id);
-  if (!record) return fail('API Key 不存在', 404);
-  record.revoked = true;
-  record.revokedAt = new Date().toISOString();
+  const keys = [...(await getApiKeys(env))];
+  const index = keys.findIndex((item) => item.id === id);
+  if (index < 0) return fail('API Key 不存在', 404);
+  const record = { ...keys[index], revoked: true, revokedAt: new Date().toISOString() };
+  keys[index] = record;
   await saveApiKeys(env, keys);
   return json({ code: 200, data: publicApiKey(record) });
 }

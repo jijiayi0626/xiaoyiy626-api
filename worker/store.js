@@ -87,6 +87,28 @@ function hasKv(env) {
   return Boolean(env.CONFIG);
 }
 
+const CACHE = new Map();
+const CACHE_TTL = {
+  settings: 60_000,
+  quotes: 60_000,
+  providers: 60_000,
+  images: 60_000,
+  users: 30_000,
+  apiKeys: 30_000,
+};
+
+export function invalidateCache(key) {
+  if (key) CACHE.delete(key);
+}
+
+async function getCachedJson(env, key, fallback, ttl) {
+  const hit = CACHE.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = await getJson(env, key, fallback);
+  CACHE.set(key, { value, expires: Date.now() + ttl });
+  return value;
+}
+
 export async function getJson(env, key, fallback) {
   if (!hasKv(env)) return fallback;
   try {
@@ -104,7 +126,7 @@ export async function putJson(env, key, value) {
 }
 
 export async function getSettings(env) {
-  const stored = await getJson(env, KEY.settings, {});
+  const stored = await getCachedJson(env, KEY.settings, {}, CACHE_TTL.settings);
   return { ...DEFAULT_SETTINGS, ...(stored || {}) };
 }
 
@@ -124,6 +146,7 @@ export async function saveSettings(env, patch) {
     next.aiDefaultModel = patch.aiDefaultModel.trim().slice(0, 120);
   }
   await putJson(env, KEY.settings, next);
+  invalidateCache(KEY.settings);
   return next;
 }
 
@@ -170,18 +193,19 @@ export function normalizeQuote(input = {}) {
 }
 
 export async function getQuotes(env) {
-  const list = await getJson(env, KEY.quotes, []);
+  const list = await getCachedJson(env, KEY.quotes, [], CACHE_TTL.quotes);
   return Array.isArray(list) ? list : [];
 }
 
 export async function saveQuotes(env, list) {
   await putJson(env, KEY.quotes, list);
+  invalidateCache(KEY.quotes);
 }
 
 /* ---------------- 图源与图库 ---------------- */
 
 export async function getProviders(env) {
-  const stored = await getJson(env, KEY.providers, null);
+  const stored = await getCachedJson(env, KEY.providers, null, CACHE_TTL.providers);
   if (!Array.isArray(stored) || !stored.length) return DEFAULT_PROVIDERS.map((item) => ({ ...item }));
   return stored.map((item) => ({
     id: String(item.id || '').trim(),
@@ -200,6 +224,7 @@ export async function saveProviders(env, providers) {
     enabled: item.enabled !== false,
   })).filter((item) => item.id);
   await putJson(env, KEY.providers, next);
+  invalidateCache(KEY.providers);
   return next;
 }
 
@@ -226,12 +251,13 @@ export function normalizeImage(input = {}) {
 }
 
 export async function getImages(env) {
-  const list = await getJson(env, KEY.images, []);
+  const list = await getCachedJson(env, KEY.images, [], CACHE_TTL.images);
   return Array.isArray(list) ? list : [];
 }
 
 export async function saveImages(env, list) {
   await putJson(env, KEY.images, list);
+  invalidateCache(KEY.images);
 }
 
 /* ---------------- AI 通道 ---------------- */
@@ -292,12 +318,13 @@ export async function nextRoundRobin(env, length) {
 /* ---------------- 用户与 API Key ---------------- */
 
 export async function getUsers(env) {
-  const list = await getJson(env, KEY.users, []);
+  const list = await getCachedJson(env, KEY.users, [], CACHE_TTL.users);
   return Array.isArray(list) ? list : [];
 }
 
 export async function saveUsers(env, list) {
   await putJson(env, KEY.users, list);
+  invalidateCache(KEY.users);
 }
 
 export function publicUser(user) {
@@ -321,12 +348,13 @@ export function effectivePlanId(user) {
 }
 
 export async function getApiKeys(env) {
-  const list = await getJson(env, KEY.apiKeys, []);
+  const list = await getCachedJson(env, KEY.apiKeys, [], CACHE_TTL.apiKeys);
   return Array.isArray(list) ? list : [];
 }
 
 export async function saveApiKeys(env, list) {
   await putJson(env, KEY.apiKeys, list);
+  invalidateCache(KEY.apiKeys);
 }
 
 export function publicApiKey(record) {

@@ -8,12 +8,77 @@
 const LOCAL = new Map();
 const TZ_OFFSET = 8 * 60 * 60 * 1000;
 
+function emptyGlobal() {
+  return {
+    day: todayKey(),
+    dayCount: 0,
+    minute: currentMinute(),
+    minuteCount: 0,
+    total: 0,
+    endpoints: {},
+    lastAt: '',
+  };
+}
+
+let GLOBAL_LOCAL = emptyGlobal();
+
+function refreshGlobal(counter) {
+  const next = counter && typeof counter === 'object' ? counter : emptyGlobal();
+  if (next.day !== todayKey()) {
+    return emptyGlobal();
+  }
+  if (next.minute !== currentMinute()) {
+    next.minute = currentMinute();
+    next.minuteCount = 0;
+  }
+  if (!next.endpoints || typeof next.endpoints !== 'object') next.endpoints = {};
+  return next;
+}
+
 function todayKey() {
   return new Date(Date.now() + TZ_OFFSET).toISOString().slice(0, 10);
 }
 
 function currentMinute() {
   return Math.floor(Date.now() / 60000);
+}
+
+export async function recordGlobal(env, endpoint) {
+  const name = String(endpoint || 'other').slice(0, 30);
+  if (env.USAGE) {
+    try {
+      const stub = env.USAGE.get(env.USAGE.idFromName('__global_usage__'));
+      await stub.fetch('https://usage.internal/global', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: name }),
+      });
+      return;
+    } catch (err) {
+      console.error('DO global usage failed:', err);
+    }
+  }
+
+  GLOBAL_LOCAL = refreshGlobal(GLOBAL_LOCAL);
+  GLOBAL_LOCAL.dayCount += 1;
+  GLOBAL_LOCAL.minuteCount += 1;
+  GLOBAL_LOCAL.total += 1;
+  GLOBAL_LOCAL.endpoints[name] = (GLOBAL_LOCAL.endpoints[name] || 0) + 1;
+  GLOBAL_LOCAL.lastAt = new Date().toISOString();
+}
+
+export async function getGlobalUsage(env) {
+  if (env.USAGE) {
+    try {
+      const stub = env.USAGE.get(env.USAGE.idFromName('__global_usage__'));
+      const res = await stub.fetch('https://usage.internal/global-usage');
+      if (res.ok) return await res.json();
+    } catch (err) {
+      console.error('DO global usage read failed:', err);
+    }
+  }
+  GLOBAL_LOCAL = refreshGlobal(GLOBAL_LOCAL);
+  return { ...GLOBAL_LOCAL, endpoints: { ...GLOBAL_LOCAL.endpoints } };
 }
 
 function emptyCounter() {
@@ -153,6 +218,23 @@ export class UsageCounter {
     }
     const dayLimit = Math.max(1, Number(body.dayLimit) || 1);
     const minuteLimit = Math.max(1, Number(body.minuteLimit) || 1);
+
+    if (action === 'global') {
+      const counter = refreshGlobal(await this.state.storage.get('global'));
+      const name = String(body.endpoint || 'other').slice(0, 30);
+      counter.dayCount += 1;
+      counter.minuteCount += 1;
+      counter.total += 1;
+      counter.endpoints[name] = (counter.endpoints[name] || 0) + 1;
+      counter.lastAt = new Date().toISOString();
+      await this.state.storage.put('global', counter);
+      return Response.json({ ok: true });
+    }
+
+    if (action === 'global-usage') {
+      const counter = refreshGlobal(await this.state.storage.get('global'));
+      return Response.json({ ...counter, endpoints: { ...counter.endpoints } });
+    }
 
     if (action === 'consume') {
       const counter = await this.read({ dayLimit, minuteLimit });

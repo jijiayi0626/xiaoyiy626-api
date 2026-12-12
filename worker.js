@@ -60,6 +60,18 @@ import {
   handlePlans,
 } from './worker/auth.js';
 import { handleApiPing, handleWallpaper } from './worker/wallpaper.js';
+import { recordGlobal } from './worker/usage.js';
+
+function usageEndpoint(path) {
+  if (path.startsWith('/api/v1/wallpaper') || path === '/api/v1/ping') return 'wallpaper';
+  if (path.startsWith('/api/quote')) return 'quote';
+  if (path.startsWith('/api/hitokoto')) return 'hitokoto';
+  if (path.startsWith('/api/ai')) return 'ai';
+  if (path.startsWith('/api/images') || path.startsWith('/api/timeline')) return 'images';
+  if (path.startsWith('/api/auth') || path.startsWith('/api/account')) return 'account';
+  if (path.startsWith('/api/admin')) return 'admin';
+  return 'other';
+}
 import {
   adminEndpointCreate,
   adminEndpointDelete,
@@ -359,6 +371,13 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
+      if (
+        request.method !== 'OPTIONS' &&
+        url.pathname !== '/api/version' &&
+        url.pathname !== '/api/health'
+      ) {
+        ctx.waitUntil(recordGlobal(env, usageEndpoint(url.pathname)));
+      }
       try {
         return await handleApi(request, env, ctx);
       } catch (err) {

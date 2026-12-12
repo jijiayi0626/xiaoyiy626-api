@@ -18,6 +18,7 @@ import {
   saveSettings,
 } from './store.js';
 import { getAiRuntime } from './ai.js';
+import { getGlobalUsage } from './usage.js';
 
 function safeEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -62,6 +63,20 @@ export async function handleAdminOverview(request, env) {
     ]);
   const endpoints = await getEndpoints(env);
   const activeKeys = keys.filter((item) => !item.revoked);
+  const usage = await getGlobalUsage(env);
+  const counts = usage.endpoints || {};
+  const n = (name) => Number(counts[name]) || 0;
+
+  const kvReads =
+    n('wallpaper') * 3 +
+    n('quote') * 1 +
+    n('hitokoto') * 2 +
+    n('images') * 1 +
+    n('ai') * 2 +
+    n('account') * 2 +
+    n('admin') * 3 +
+    n('other') * 1;
+  const doRequests = (Number(usage.dayCount) || 0) + n('wallpaper');
 
   return json({
     code: 200,
@@ -74,6 +89,23 @@ export async function handleAdminOverview(request, env) {
       activeKeys: activeKeys.length,
       unusedCodes: codes.filter((item) => !item.used).length,
       settings,
+      usage: {
+        day: usage.day,
+        requests: Number(usage.dayCount) || 0,
+        minute: Number(usage.minuteCount) || 0,
+        total: Number(usage.total) || 0,
+        endpoints: counts,
+        estimate: {
+          workerRequests: Number(usage.dayCount) || 0,
+          kvReads,
+          doRequests,
+        },
+        free: {
+          workerRequests: 100000,
+          kvReads: 100000,
+          doRequests: 100000,
+        },
+      },
       ai: {
         mode: runtime.mode,
         defaultModel: runtime.defaultModel,
